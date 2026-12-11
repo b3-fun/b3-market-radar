@@ -447,6 +447,7 @@ body {
 #spreads-table-wrap {
   box-shadow: var(--ov-panel-ring);
   background: var(--ov-card);
+  max-block-size: min(486px, 64vh);
 }
 
 .table-wrapper--compact {
