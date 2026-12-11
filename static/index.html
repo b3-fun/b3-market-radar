@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      var savedScheme = localStorage.getItem("b3-market-radar-scheme");
+      document.querySelector('meta[name="color-scheme"]').content = savedScheme || "light dark";
+    } catch (_) {}
+  </script>
+  <title>B3 Market Radar — Keyless Quant Terminal</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-desk">Skip to market desk</a>
+
+  <div class="app-shell">
+    <!-- Top Live Ticker Strip -->
+    <header class="ticker-bar" aria-label="Live market ticker">
+      <div class="ticker-brand">
+        <span class="brand-mark" aria-hidden="true">B3</span>
+        <span class="brand-name">MARKET RADAR</span>
+        <span id="mode-pill" class="status-pill status-pill--muted" title="Runtime mode">CONNECTING</span>
+      </div>
+      <div id="ticker-items" class="ticker-items" aria-live="off">
+        <span class="ticker-placeholder">Run a live scan to populate ECB FX, Hyperliquid funding APRs, and Morpho USDC yields.</span>
+      </div>
+      <div class="ticker-meta">
+        <span id="last-scan-time" class="mono-dim">NO SCAN YET</span>
+      </div>
+    </header>
+
+    <!-- Primary Command Bar -->
+    <div class="command-bar">
+      <div class="command-title">
+        <p class="eyebrow">B3IQ KEYLESS TERMINAL · 6 ACTION PACKS · CODE-INTERPRETER HANDS</p>
+        <h1>Cross-Venue Prediction, Perps Funding &amp; DeFi Yield Desk</h1>
+      </div>
+      <div class="command-actions">
+        <button id="btn-scan" type="button" class="btn btn--primary" title="Fetch all 6 keyless packs (Shortcut: R)">
+          <span class="btn-dot" aria-hidden="true"></span>
+          <span id="btn-scan-label">Refresh Live Scan</span>
+          <kbd class="kbd" aria-hidden="true">R</kbd>
+        </button>
+        <button id="btn-routine" type="button" class="btn btn--secondary" title="Execute B3IQ routine/market-pulse">
+          Run Routine
+        </button>
+        <button id="btn-inspector" type="button" class="btn btn--secondary" title="Inspect pack telemetry &amp; snapshot history (Shortcut: T)">
+          Trace &amp; History
+          <kbd class="kbd" aria-hidden="true">T</kbd>
+        </button>
+        <button id="btn-export-snapshot" type="button" class="btn btn--ghost" title="Download latest snapshot as JSON">
+          Export JSON
+        </button>
+        <button id="btn-theme" type="button" class="btn btn--ghost btn--icon" aria-label="Toggle color theme" title="Toggle Light / Dark / System theme">
+          <span class="theme-label-dark">Light</span>
+          <span class="theme-label-light">Dark</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Error / Notice Banner -->
+    <div id="alert-banner" class="alert-banner" role="alert" hidden>
+      <div class="alert-banner__body">
+        <strong id="alert-title">Notice</strong>
+        <span id="alert-message"></span>
+      </div>
+      <button id="btn-alert-close" type="button" class="btn btn--ghost btn--sm" aria-label="Dismiss alert">Dismiss</button>
+    </div>
+
+    <!-- KPI Telemetry Strip -->
+    <section class="kpi-grid" aria-label="Key quantitative indicators">
+      <article class="kpi-tile">
+        <div class="kpi-tile__top">
+          <span class="eyebrow">TOP PREDICTION SPREAD</span>
+          <span id="kpi-spread-delta" class="delta-badge">—</span>
+        </div>
+        <div id="kpi-spread-value" class="kpi-tile__value tabular">—</div>
+        <div id="kpi-spread-sub" class="kpi-tile__sub">Polymarket vs Kalshi matched pairs</div>
+      </article>
+
+      <article class="kpi-tile">
+        <div class="kpi-tile__top">
+          <span class="eyebrow">PEAK HYPERLIQUID FUNDING</span>
+          <span id="kpi-funding-delta" class="delta-badge">—</span>
+        </div>
+        <div id="kpi-funding-value" class="kpi-tile__value tabular">—</div>
+        <div id="kpi-funding-sub" class="kpi-tile__sub">Hourly predicted rate annualized</div>
+      </article>
+
+      <article class="kpi-tile">
+        <div class="kpi-tile__top">
+          <span class="eyebrow">BEST MORPHO USDC APY</span>
+          <span id="kpi-morpho-delta" class="delta-badge">—</span>
+        </div>
+        <div id="kpi-morpho-value" class="kpi-tile__value tabular">—</div>
+        <div id="kpi-morpho-sub" class="kpi-tile__sub">Ethereum mainnet MetaMorpho net yield</div>
+      </article>
+
+      <article class="kpi-tile">
+        <div class="kpi-tile__top">
+          <span class="eyebrow">KEYLESS PACK TELEMETRY</span>
+          <span id="kpi-packs-badge" class="status-pill status-pill--muted">0/6</span>
+        </div>
+        <div id="kpi-packs-value" class="kpi-tile__value tabular">0 keys</div>
+        <div id="kpi-packs-sub" class="kpi-tile__sub">Zero external API secrets required</div>
+      </article>
+    </section>
+
+    <!-- Main Tabbed Desk -->
+    <main id="main-desk" class="desk-surface">
+      <div class="tabs-bar">
+        <div class="tablist" role="tablist" aria-label="Market radar views">
+          <button type="button" role="tab" id="tab-spreads" aria-selected="true" tabindex="0" data-panel="panel-spreads">
+            Prediction Spreads
+            <span id="count-spreads" class="tab-count tabular">0</span>
+          </button>
+          <button type="button" role="tab" id="tab-funding" aria-selected="false" tabindex="-1" data-panel="panel-funding">
+            Perps Funding
+            <span id="count-funding" class="tab-count tabular">0</span>
+          </button>
+          <button type="button" role="tab" id="tab-defi" aria-selected="false" tabindex="-1" data-panel="panel-defi">
+            DeFi Yields &amp; DEX
+            <span id="count-defi" class="tab-count tabular">0</span>
+          </button>
+          <button type="button" role="tab" id="tab-copilot" aria-selected="false" tabindex="-1" data-panel="panel-copilot">
+            Quant Copilot
+            <span id="count-briefs" class="tab-count tabular">0</span>
+          </button>
+        </div>
+        <div class="tabs-bar__right">
+          <span id="snapshot-id-pill" class="mono-dim">SNAPSHOT —</span>
+        </div>
+      </div>
+
+      <!-- Visually hidden live status announcer for sortable tables -->
+      <div id="sort-status" class="sr-only" role="status" aria-live="polite"></div>
+
+      <!-- PANEL 1: Prediction Spreads -->
+      <section id="panel-spreads" role="tabpanel" aria-labelledby="tab-spreads" tabindex="0">
+        <div class="panel-inner">
+          <div class="toolbar">
+            <form id="search-form" class="search-form">
+              <label for="search-input" class="sr-only">Search Polymarket, Kalshi, and DEX pairs</label>
+              <input id="search-input" type="search" class="input" placeholder="Search cross-venue topic (e.g. fed rate, bitcoin, recession, SOL)..." autocomplete="off">
+              <label for="fee-bps-input" class="field-inline">
+                <span class="eyebrow">FEE BPS</span>
+                <input id="fee-bps-input" type="number" class="input input--xs tabular" value="150" min="0" max="1000" step="25">
+              </label>
+              <button id="btn-search" type="submit" class="btn btn--secondary">Cross-Venue Search</button>
+              <button id="btn-clear-search" type="button" class="btn btn--ghost" hidden>Reset</button>
+            </form>
+            <span id="spreads-meta" class="mono-dim">Deterministic title alignment + fee-adjusted edge</span>
+          </div>
+
+          <div tabindex="0" role="region" aria-labelledby="caption-spreads" class="table-wrapper">
+            <table id="table-spreads" class="data-table">
+              <caption id="caption-spreads">Polymarket vs Kalshi matched event contracts</caption>
+              <thead>
+                <tr>
+                  <th scope="col" data-type="text"><button type="button" commandfor="table-spreads" command="--sort" aria-description="Sortable">Matched Event</button></th>
+                  <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-spreads" command="--sort" aria-description="Sortable">Polymarket</button></th>
+                  <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-spreads" command="--sort" aria-description="Sortable">Kalshi</button></th>
+                  <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-spreads" command="--sort" aria-description="Sortable">Spread (pp)</button></th>
+                  <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-spreads" command="--sort" aria-description="Sortable">Net Edge</button></th>
+                  <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-spreads" command="--sort" aria-description="Sortable">Liq-Wtd Edge</button></th>
+                  <th scope="col" data-type="text"><button type="button" commandfor="table-spreads" command="--sort" aria-description="Sortable">Signal</button></th>
+                  <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-spreads" command="--sort" aria-description="Sortable">Match</button></th>
+                </tr>
+              </thead>
+              <tbody id="tbody-spreads">
+                <tr><td colspan="8" class="empty-cell">Click "Refresh Live Scan" to fetch active Polymarket &amp; Kalshi markets.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="split-grid">
+            <div class="sub-pane">
+              <div class="sub-pane__head">
+                <h2 class="sub-heading">Polymarket Active Markets</h2>
+                <span id="poly-count" class="mono-dim tabular">0</span>
+              </div>
+              <div tabindex="0" role="region" aria-labelledby="caption-poly" class="table-wrapper table-wrapper--compact">
+                <table id="table-poly" class="data-table">
+                  <caption id="caption-poly">Top active Polymarket contracts by 24h volume</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" data-type="text"><button type="button" commandfor="table-poly" command="--sort" aria-description="Sortable">Question</button></th>
+                      <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-poly" command="--sort" aria-description="Sortable">Yes %</button></th>
+                      <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-poly" command="--sort" aria-description="Sortable">24h Vol</button></th>
+                      <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-poly" command="--sort" aria-description="Sortable">Liquidity</button></th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-poly">
+                    <tr><td colspan="4" class="empty-cell">No Polymarket data loaded yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="sub-pane">
+              <div class="sub-pane__head">
+                <h2 class="sub-heading">Kalshi Open Contracts</h2>
+                <span id="kalshi-count" class="mono-dim tabular">0</span>
+              </div>
+              <div tabindex="0" role="region" aria-labelledby="caption-kalshi" class="table-wrapper table-wrapper--compact">
+                <table id="table-kalshi" class="data-table">
+                  <caption id="caption-kalshi">Top open Kalshi event contracts</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" data-type="text"><button type="button" commandfor="table-kalshi" command="--sort" aria-description="Sortable">Contract</button></th>
+                      <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-kalshi" command="--sort" aria-description="Sortable">Yes Mid</button></th>
+                      <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-kalshi" command="--sort" aria-description="Sortable">Volume</button></th>
+                      <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-kalshi" command="--sort" aria-description="Sortable">Open Int</button></th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-kalshi">
+                    <tr><td colspan="4" class="empty-cell">No Kalshi data loaded yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 2: Perps Funding -->
+      <section id="panel-funding" role="tabpanel" aria-labelledby="tab-funding" hidden="until-found">
+        <div class="panel-inner">
+          <div class="chart-stage">
+            <div class="chart-stage__head">
+              <div>
+                <p class="eyebrow">CARRY BENCHMARK VISUALIZATION</p>
+                <h2 class="sub-heading">Hyperliquid Predicted Funding APR vs Morpho USDC Net APY</h2>
+              </div>
+              <div class="toolbar-inline">
+                <label for="funding-filter" class="sr-only">Filter perpetual coins</label>
+                <input id="funding-filter" type="search" class="input input--sm" placeholder="Filter ticker (BTC, SOL, HYPE)...">
+              </div>
+            </div>
+            <div id="funding-chart-slot" class="svg-slot">
+              <p class="empty-cell">Run a live scan to render the Hyperliquid vs Morpho carry chart.</p>
+            </div>
+          </div>
+
+          <div tabindex="0" role="region" aria-labelledby="caption-funding" class="table-wrapper">
+            <table id="table-funding" class="data-table">
+              <caption id="caption-funding">Hyperliquid perpetuals funding rates compared against Binance, Bybit, and Morpho USDC</caption>
+              <thead>
+                <tr>
+                  <th scope="col" data-type="text"><button type="button" commandfor="table-funding" command="--sort" aria-description="Sortable">Coin</button></th>
+                  <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-funding" command="--sort" aria-description="Sortable">Mid Price</button></th>
+                  <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-funding" command="--sort" aria-description="Sortable">1h Rate</button></th>
+                  <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-funding" command="--sort" aria-description="Sortable">HL APR</button></th>
+                  <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-funding" command="--sort" aria-description="Sortable">Binance APR</button></th>
+                  <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-funding" command="--sort" aria-description="Sortable">Bybit APR</button></th>
+                  <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-funding" command="--sort" aria-description="Sortable">HL vs CEX</button></th>
+                  <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-funding" command="--sort" aria-description="Sortable">Net vs Morpho</button></th>
+                  <th scope="col" data-type="text"><button type="button" commandfor="table-funding" command="--sort" aria-description="Sortable">Regime</button></th>
+                </tr>
+              </thead>
+              <tbody id="tbody-funding">
+                <tr><td colspan="9" class="empty-cell">No Hyperliquid funding data loaded yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 3: DeFi Yields & DEX -->
+      <section id="panel-defi" role="tabpanel" aria-labelledby="tab-defi" hidden="until-found">
+        <div class="panel-inner">
+          <div class="sub-pane">
+            <div class="sub-pane__head">
+              <div>
+                <p class="eyebrow">MORPHO BLUE · ETHEREUM MAINNET USDC</p>
+                <h2 class="sub-heading">Top MetaMorpho Lending Vaults</h2>
+              </div>
+              <span id="morpho-count" class="mono-dim tabular">0 vaults</span>
+            </div>
+            <div tabindex="0" role="region" aria-labelledby="caption-morpho" class="table-wrapper table-wrapper--compact">
+              <table id="table-morpho" class="data-table">
+                <caption id="caption-morpho">Morpho listed vaults sorted by net APY</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" data-type="text"><button type="button" commandfor="table-morpho" command="--sort" aria-description="Sortable">Vault</button></th>
+                    <th scope="col" data-type="text"><button type="button" commandfor="table-morpho" command="--sort" aria-description="Sortable">Chain</button></th>
+                    <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-morpho" command="--sort" aria-description="Sortable">Gross APY</button></th>
+                    <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-morpho" command="--sort" aria-description="Sortable">Net APY</button></th>
+                    <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-morpho" command="--sort" aria-description="Sortable">TVL (USD)</button></th>
+                    <th scope="col">Vault Address</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-morpho">
+                  <tr><td colspan="6" class="empty-cell">No Morpho vault data loaded yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="split-grid">
+            <div class="sub-pane">
+              <div class="sub-pane__head">
+                <div>
+                  <p class="eyebrow">DEX SCREENER · ACTIVE POOLS</p>
+                  <h2 class="sub-heading">Matched DEX Liquidity &amp; 24h Flow</h2>
+                </div>
+                <span id="dex-pairs-count" class="mono-dim tabular">0 pairs</span>
+              </div>
+              <div tabindex="0" role="region" aria-labelledby="caption-dex-pairs" class="table-wrapper table-wrapper--compact">
+                <table id="table-dex-pairs" class="data-table">
+                  <caption id="caption-dex-pairs">Active DEX Screener pairs by 24h volume</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" data-type="text"><button type="button" commandfor="table-dex-pairs" command="--sort" aria-description="Sortable">Pair</button></th>
+                      <th scope="col" data-type="text"><button type="button" commandfor="table-dex-pairs" command="--sort" aria-description="Sortable">Venue</button></th>
+                      <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-dex-pairs" command="--sort" aria-description="Sortable">Price</button></th>
+                      <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-dex-pairs" command="--sort" aria-description="Sortable">24h %</button></th>
+                      <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-dex-pairs" command="--sort" aria-description="Sortable">24h Vol</button></th>
+                      <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-dex-pairs" command="--sort" aria-description="Sortable">Liquidity</button></th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-dex-pairs">
+                    <tr><td colspan="6" class="empty-cell">No DEX pairs loaded yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="sub-pane">
+              <div class="sub-pane__head">
+                <div>
+                  <p class="eyebrow">DEX SCREENER · PAID PROMOTIONS</p>
+                  <h2 class="sub-heading">Top Boosted Tokens <span class="caution-tag">AD SIGNAL</span></h2>
+                </div>
+                <span id="dex-boosted-count" class="mono-dim tabular">0</span>
+              </div>
+              <div tabindex="0" role="region" aria-labelledby="caption-dex-boosted" class="table-wrapper table-wrapper--compact">
+                <table id="table-dex-boosted" class="data-table">
+                  <caption id="caption-dex-boosted">Tokens with active paid DEX Screener boosts</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" data-type="text"><button type="button" commandfor="table-dex-boosted" command="--sort" aria-description="Sortable">Chain</button></th>
+                      <th scope="col">Token / Note</th>
+                      <th scope="col" class="num" data-type="number"><button type="button" commandfor="table-dex-boosted" command="--sort" aria-description="Sortable">Boosts</button></th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-dex-boosted">
+                    <tr><td colspan="3" class="empty-cell">No boosted tokens loaded yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 4: Quant Copilot -->
+      <section id="panel-copilot" role="tabpanel" aria-labelledby="tab-copilot" hidden="until-found">
+        <div class="panel-inner copilot-layout">
+          <!-- Saved Briefs History Rail -->
+          <aside class="brief-rail" aria-label="Saved quant briefs">
+            <div class="brief-rail__head">
+              <span class="eyebrow">SAVED BRIEFS (SQLITE)</span>
+              <button id="btn-new-brief" type="button" class="btn btn--ghost btn--sm">New</button>
+            </div>
+            <ul id="brief-history-list" class="brief-list">
+              <li class="empty-cell">No briefs yet. Ask a quantitative question to generate one.</li>
+            </ul>
+          </aside>
+
+          <!-- Active Copilot Workspace -->
+          <div class="copilot-main">
+            <form id="brief-form" class="brief-composer">
+              <div class="brief-composer__head">
+                <div>
+                  <p class="eyebrow">HEAD &amp; HANDS QUANT ANALYST</p>
+                  <h2 class="sub-heading">Live Pack Ingestion → Isolated Python Sandbox → Institutional Brief</h2>
+                </div>
+                <label class="checkbox-label">
+                  <input id="chk-sandbox" type="checkbox" checked>
+                  <span>Verify in isolated <code>code-interpreter</code> (egress: deny)</span>
+                </label>
+              </div>
+
+              <label for="brief-question" class="sr-only">Market analysis question</label>
+              <textarea id="brief-question" class="textarea" rows="3" placeholder="Ask any cross-venue quant question, e.g. Compare Polymarket vs Kalshi odds on Fed rate cuts and compute implied annualized carry on top Hyperliquid perps net of Morpho USDC APY..."></textarea>
+
+              <div class="preset-row" aria-label="Example quant prompts">
+                <button type="button" class="chip" data-prompt="Compare Polymarket vs Kalshi odds on Fed rate cuts and compute implied annualized carry on top Hyperliquid perps net of Morpho USDC APY.">Fed odds vs Hyperliquid carry</button>
+                <button type="button" class="chip" data-prompt="Rank the top Hyperliquid perpetuals by annualized funding spread over Binance and Bybit, and compare short-perp carry against the best Morpho USDC vault.">Perp basis vs Morpho yield</button>
+                <button type="button" class="chip" data-prompt="Audit active Polymarket vs Kalshi divergences above 150 bps fees and size each position with half-Kelly caps.">Cross-venue arb &amp; Kelly sizing</button>
+              </div>
+
+              <div class="brief-composer__foot">
+                <div class="composer-params">
+                  <label class="field-inline">
+                    <span class="eyebrow">FEE BPS</span>
+                    <input id="brief-fee-bps" type="number" class="input input--xs tabular" value="150" min="0" max="1000" step="25">
+                  </label>
+                  <label class="field-inline">
+                    <span class="eyebrow">KELLY SCALE</span>
+                    <input id="brief-kelly-scale" type="number" class="input input--xs tabular" value="0.5" min="0.1" max="1.0" step="0.1">
+                  </label>
+                </div>
+                <div class="composer-buttons">
+                  <button id="btn-export-brief-md" type="button" class="btn btn--ghost btn--sm" disabled>Export .md</button>
+                  <button id="btn-export-brief-json" type="button" class="btn btn--ghost btn--sm" disabled>Export .json</button>
+                  <button id="btn-run-brief" type="submit" class="btn btn--primary">Run Quant Brief</button>
+                </div>
+              </div>
+            </form>
+
+            <!-- Live Execution Timeline -->
+            <div class="timeline-block">
+              <div class="sub-pane__head">
+                <span class="eyebrow">EXECUTION TIMELINE &amp; TOOL CALLS</span>
+                <span id="brief-status-pill" class="status-pill status-pill--muted">IDLE</span>
+              </div>
+              <ol id="brief-timeline" class="timeline-list">
+                <li class="timeline-empty">Waiting for prompt. Every Action Pack call and sandbox step streams here in real time.</li>
+              </ol>
+            </div>
+
+            <!-- Inline SVG Quant Chart -->
+            <div id="brief-chart-wrap" class="chart-stage" hidden>
+              <div class="sub-pane__head">
+                <span class="eyebrow">SANDBOX VECTOR OUTPUT</span>
+                <span class="mono-dim">Sanitized inline SVG</span>
+              </div>
+              <div id="brief-chart-slot" class="svg-slot"></div>
+            </div>
+
+            <!-- Synthesized Institutional Brief -->
+            <article class="brief-output">
+              <div class="sub-pane__head">
+                <span class="eyebrow">INSTITUTIONAL MARKET BRIEF</span>
+                <span id="brief-model-tag" class="mono-dim">—</span>
+              </div>
+              <div id="brief-markdown" class="markdown-body">
+                <p class="empty-cell">Submit a question above or select a saved brief from the left rail.</p>
+              </div>
+            </article>
+
+            <!-- Expandable Python Sandbox Code & Stdout -->
+            <details id="sandbox-details" class="code-drawer">
+              <summary class="code-drawer__summary">
+                <span>Python Quant Kernel Source &amp; Verified Stdout</span>
+                <span id="sandbox-meta-label" class="mono-dim">No run yet</span>
+              </summary>
+              <div class="code-drawer__grid">
+                <div>
+                  <p class="eyebrow">EXECUTION STDOUT</p>
+                  <pre id="sandbox-stdout" class="code-block">No stdout captured yet.</pre>
+                </div>
+                <div>
+                  <p class="eyebrow">PYTHON SCRIPT (CODE-INTERPRETER · EGRESS DENY)</p>
+                  <pre id="sandbox-code" class="code-block">No script executed yet.</pre>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Native Modal Dialog: Trace Telemetry & Snapshot Drift History -->
+  <dialog id="inspector-dialog" class="modal-dialog" closedby="any" aria-labelledby="inspector-title">
+    <div class="modal-shell">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">SQLITE PERSISTENCE · TELEMETRY &amp; HISTORICAL DRIFT</p>
+          <h1 id="inspector-title" class="modal-title">Pack Trace &amp; Snapshot History</h1>
+        </div>
+        <form method="dialog">
+          <button type="submit" class="btn btn--secondary btn--sm" autofocus>Close</button>
+        </form>
+      </div>
+
+      <div class="modal-body">
+        <section class="modal-section">
+          <div class="sub-pane__head">
+            <span class="eyebrow">HISTORICAL DRIFT ACROSS SNAPSHOTS</span>
+            <span id="drift-count" class="mono-dim">0 points</span>
+          </div>
+          <div id="drift-chart-slot" class="svg-slot">
+            <p class="empty-cell">Capture 2+ scans to plot historical funding and spread drift.</p>
+          </div>
+        </section>
+
+        <section class="modal-section">
+          <div class="sub-pane__head">
+            <span class="eyebrow">LATEST ACTION PACK INVOCATIONS</span>
+            <span id="trace-pack-count" class="mono-dim">0 calls</span>
+          </div>
+          <div id="trace-pack-list" class="trace-grid">
+            <p class="empty-cell">No Action Pack calls recorded in this session yet.</p>
+          </div>
+        </section>
+
+        <section class="modal-section">
+          <div class="sub-pane__head">
+            <span class="eyebrow">PERSISTED SNAPSHOTS (VOLUME /DATA/MARKET.DB)</span>
+            <span class="mono-dim">Click any snapshot to inspect on desk</span>
+          </div>
+          <ul id="snapshot-history-list" class="snapshot-list">
+            <li class="empty-cell">No snapshots stored yet.</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

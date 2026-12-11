@@ -1,0 +1,52 @@
+name: Deploy to B3IQ
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit, tag, or branch to deploy (for rollback)
+        required: false
+      replace:
+        description: Service name to restart with no code change
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: b3iq-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - if: inputs.ref
+        run: |
+          commit=$(git rev-parse --verify --quiet --end-of-options "$REF^{commit}" ||
+            git rev-parse --verify --quiet --end-of-options "origin/${REF#refs/heads/}^{commit}") || {
+            echo "::error::ref $REF is not a commit, tag, or branch of this repository"
+            exit 1
+          }
+          git checkout --quiet --detach "$commit"
+        env:
+          REF: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm install --global b3iq
+
+      - run: exec b3iq apply --yes ${REPLACE:+--replace "$REPLACE"}
+        env:
+          B3IQ_API_KEY: ${{ secrets.B3IQ_API_KEY }}
+          REPLACE: ${{ inputs.replace }}

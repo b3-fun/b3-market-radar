@@ -1,0 +1,49 @@
+name: market-pulse
+description: Periodic keyless snapshot across Hyperliquid funding rates, ECB FX rates, and active Polymarket prediction markets.
+inputs:
+  type: object
+  additionalProperties: false
+  properties:
+    fx_base:
+      type: string
+      default: USD
+    market_limit:
+      type: integer
+      minimum: 1
+      maximum: 50
+      default: 20
+triggers:
+  - type: cron
+    id: hourly_market_pulse
+    cron: "0 0 * * * *"
+    tz: UTC
+    catch_up: latest
+    overlap: skip
+defaults:
+  durability: ephemeral
+  timeout_ms: 30000
+steps:
+  - id: funding
+    name: Fetch Hyperliquid predicted funding rates
+    uses: io.b3os/hyperliquid/get-funding-rates@1.0.1
+    with: {}
+  - id: fx
+    name: Fetch ECB reference FX rates
+    uses: io.b3os/frankfurter/latest-rates@1.0.1
+    with:
+      base: ${{ inputs.fx_base }}
+      symbols:
+        - EUR
+        - GBP
+        - JPY
+        - CHF
+  - id: prediction_markets
+    name: Fetch active Polymarket markets
+    uses: io.b3os/polymarket/list-markets@1.2.0
+    with:
+      limit: ${{ inputs.market_limit }}
+      closed: false
+output:
+  funding_rates: ${{ steps.funding.outputs.fundingRates }}
+  fx: ${{ steps.fx.outputs }}
+  markets: ${{ steps.prediction_markets.outputs.markets }}

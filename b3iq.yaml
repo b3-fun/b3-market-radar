@@ -1,0 +1,108 @@
+version: 1
+name: b3-market-radar
+description: Keyless quantitative market intelligence terminal spanning Polymarket, Kalshi, Hyperliquid perps, Morpho vaults, DEX Screener, ECB FX, and sandboxed Python analysis.
+
+infer:
+  models:
+    - id: b3iq/default
+      kind: chat
+
+actions:
+  packs:
+    - id: io.b3os/polymarket
+    - id: io.b3os/kalshi
+    - id: io.b3os/hyperliquid
+    - id: io.b3os/dexscreener
+    - id: io.b3os/morpho
+    - id: io.b3os/frankfurter
+
+routines:
+  - file: routines/market-pulse.yaml
+
+sandboxes:
+  - name: quant
+    template: code-interpreter
+    vcpu: 2
+    memory_mib: 1024
+
+volumes:
+  marketdata:
+    size_gib: 1
+    description: SQLite market snapshots, divergence scans, and quant briefs
+
+services:
+  - name: radar
+    description: Live cross-venue prediction spread scanner, perps funding and DeFi yield radar, and sandboxed Python quant copilot.
+    build:
+      template: base
+      lockfiles:
+        - requirements.txt
+      install: python3 -m venv .venv && .venv/bin/pip install --no-cache-dir --prefer-binary -r requirements.txt
+      egress:
+        mode: allowlist
+        allow:
+          - pypi.org
+          - files.pythonhosted.org
+      timeout_s: 900
+    command:
+      - .venv/bin/uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "1"
+    mounts:
+      - volume: marketdata
+        path: /data
+    env:
+      DATA_DIR: /data
+      B3IQ_MODEL: b3iq/default
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - port: 8000
+        access: public
+    readiness:
+      http:
+        port: 8000
+        path: /healthz
+      timeout_s: 120
+    vcpu: 2
+    memory_mib: 2048
+    uses:
+      - model/b3iq/default
+      - vision
+      - pack/io.b3os/polymarket
+      - pack/io.b3os/kalshi
+      - pack/io.b3os/hyperliquid
+      - pack/io.b3os/dexscreener
+      - pack/io.b3os/morpho
+      - pack/io.b3os/frankfurter
+      - routine/market-pulse
+      - sandbox/quant
+    grant:
+      spend_cap_usd: 25
+    egress:
+      mode: deny
+    restart: on-failure
+    drain_s: 30
+
+evals:
+  - name: quant-math
+    description: Verifies annualized funding math, cross-venue prediction market divergence, fractional Kelly sizing, carry spreads, and Polymarket/Kalshi title alignment.
+    service: radar
+    cases: evals/cases.jsonl
+    call:
+      port: 8000
+      method: POST
+      path: /api/eval
+    scorers:
+      - name: numeric-accuracy
+        field: $.value
+        numeric:
+          expected: $.expected.value
+          tolerance: 0.01
+      - name: signal-label
+        field: $.label
+        equals: $.expected.label

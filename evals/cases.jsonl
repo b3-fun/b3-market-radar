@@ -1,0 +1,10 @@
+{"id":"hl-funding-positive-carry","input":{"task":"annualized_funding","funding_rate":0.000125,"interval_hours":1},"expected":{"value":109.5,"label":"positive_carry"}}
+{"id":"hl-funding-negative-carry","input":{"task":"annualized_funding","funding_rate":-0.00005,"interval_hours":1},"expected":{"value":-43.8,"label":"negative_carry"}}
+{"id":"hl-funding-8h-interval","input":{"task":"annualized_funding","funding_rate":0.0003,"interval_hours":8},"expected":{"value":32.85,"label":"positive_carry"}}
+{"id":"prediction-spread-kalshi-rich","input":{"task":"prediction_divergence","polymarket_prob":0.54,"kalshi_prob":0.62,"polymarket_liquidity":120000,"kalshi_volume":85000,"fee_bps":150},"expected":{"value":6.5,"label":"buy_polymarket_sell_kalshi"}}
+{"id":"prediction-spread-poly-rich","input":{"task":"prediction_divergence","polymarket_prob":0.71,"kalshi_prob":0.61,"polymarket_liquidity":250000,"kalshi_volume":140000,"fee_bps":150},"expected":{"value":8.5,"label":"buy_kalshi_sell_polymarket"}}
+{"id":"prediction-spread-no-edge","input":{"task":"prediction_divergence","polymarket_prob":0.51,"kalshi_prob":0.52,"polymarket_liquidity":90000,"kalshi_volume":50000,"fee_bps":150},"expected":{"value":0.0,"label":"no_edge"}}
+{"id":"kelly-half-cap","input":{"task":"kelly_fraction","true_prob":0.65,"market_prob":0.5,"kelly_scale":0.5,"max_fraction":0.25},"expected":{"value":0.15,"label":"long_yes"}}
+{"id":"kelly-no-edge","input":{"task":"kelly_fraction","true_prob":0.42,"market_prob":0.5,"kelly_scale":0.5,"max_fraction":0.25},"expected":{"value":0.0,"label":"pass"}}
+{"id":"perp-vs-morpho-carry","input":{"task":"net_carry_spread","funding_apr_pct":28.4,"morpho_usdc_apy_pct":6.2},"expected":{"value":22.2,"label":"perp_carry_dominant"}}
+{"id":"cross-venue-match-fed","input":{"task":"match_markets","polymarket_title":"Will the Federal Reserve cut interest rates at the June FOMC meeting?","kalshi_title":"Fed interest rate cut at June FOMC meeting"},"expected":{"value":1.0,"label":"matched"}}
