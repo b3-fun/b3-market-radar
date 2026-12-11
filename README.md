@@ -1,6 +1,14 @@
 # b3-market-radar
 
-[![Deploy on B3IQ](https://b3iq.org/button.svg)](https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-market-radar)
+<a href="https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-market-radar">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/deploy-on-b3iq-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/deploy-on-b3iq-light.svg" />
+    <img alt="Deploy on B3IQ" src="./assets/deploy-on-b3iq-dark.svg" height="36" />
+  </picture>
+</a>
+
+![market-radar B3IQ Architecture](./assets/architecture.svg)
 
 A keyless quantitative market terminal for B3IQ. It scans cross-venue prediction market spreads across Polymarket and Kalshi, compares Hyperliquid perpetual funding against Binance, Bybit, and Morpho USDC lending vaults, tracks DEX Screener pools and ECB FX rates, and verifies math in an isolated `code-interpreter` sandbox before writing a market brief.
 
@@ -24,7 +32,7 @@ Or click **Deploy on B3IQ** above. B3IQ provisions the `radar` web service, moun
 | On-chain DEX pairs & boosted tokens | `io.b3os/dexscreener` | None |
 | ECB foreign exchange reference rates | `io.b3os/frankfurter` | None |
 | Isolated Python math & SVG charts | `sandbox/quant` (`code-interpreter`, `egress: deny`) | None |
-| Institutional brief synthesis | `model/b3iq/default` (`/v1/infer/chat/completions`) | None (in-sandbox grant) |
+| Institutional brief synthesis | `model/b3os/default` (`/v1/infer/chat/completions`) | None (in-sandbox grant) |
 | Scheduled snapshot pulse | `routines/market-pulse.yaml` (hourly UTC) | None |
 | Historical drift storage | Volume `marketdata` mounted at `/data/market.db` (SQLite WAL) | None |
 

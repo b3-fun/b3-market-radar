@@ -121,7 +121,7 @@ class MockB3IQRouter:
             return httpx.Response(
                 200,
                 json={
-                    "model": (body or {}).get("model", "b3iq/default"),
+                    "model": (body or {}).get("model", "b3os/default"),
                     "choices": [{"message": {"role": "assistant", "content": answer}}],
                 },
             )
@@ -201,7 +201,7 @@ def _make_test_client(
     settings = Settings(
         b3iq_api_url="http://127.0.0.1:7700",
         b3iq_api_key="",
-        b3iq_model="b3iq/default",
+        b3iq_model="b3os/default",
         data_dir=tmp_path / "data",
         sandbox_id=None,
         demo_mode=demo_mode,
@@ -487,6 +487,8 @@ def test_quant_brief_sse_streaming_and_sandbox_isolation_lifecycle(tmp_path: Pat
 
         create_req = next(body for m, p, body in mock.recorded_requests if m == "POST" and p == "/v1/sandboxes")
         assert create_req["template"] == "code-interpreter"
+        assert create_req["vcpu"] == 1
+        assert create_req["memory_mib"] == 1024
         assert create_req["egress"] == {"mode": "deny"}
         assert "api" not in create_req
         assert "secrets" not in create_req

@@ -1,10 +1,10 @@
 version: 1
-name: b3-market-radar
+name: market-radar
 description: Keyless quantitative market intelligence terminal spanning Polymarket, Kalshi, Hyperliquid perps, Morpho vaults, DEX Screener, ECB FX, and sandboxed Python analysis.
 
 infer:
   models:
-    - id: b3iq/default
+    - id: b3os/default
       kind: chat
 
 actions:
@@ -22,7 +22,7 @@ routines:
 sandboxes:
   - name: quant
     template: code-interpreter
-    vcpu: 2
+    vcpu: 1
     memory_mib: 1024
 
 volumes:
@@ -58,7 +58,7 @@ services:
         path: /data
     env:
       DATA_DIR: /data
-      B3IQ_MODEL: b3iq/default
+      B3IQ_MODEL: b3os/default
       PYTHONUNBUFFERED: "1"
     ports:
       - port: 8000
@@ -71,7 +71,7 @@ services:
     vcpu: 2
     memory_mib: 2048
     uses:
-      - model/b3iq/default
+      - model/b3os/default
       - vision
       - pack/io.b3os/polymarket
       - pack/io.b3os/kalshi

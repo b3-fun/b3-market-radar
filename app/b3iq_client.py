@@ -359,7 +359,7 @@ class B3IQClient:
         )
 
     async def hands_tags(self) -> dict[str, str]:
-        tags: dict[str, str] = {"b3os.item": "sandbox/quant"}
+        tags: dict[str, str] = {"b3os.item": "sandbox/quant", "b3os.app": "market-radar"}
         if not self.settings.sandbox_id:
             return tags
         tags["head"] = self.settings.sandbox_id
@@ -379,7 +379,7 @@ class B3IQClient:
             tags.update(metadata)
         body = {
             "template": "code-interpreter",
-            "vcpu": 2,
+            "vcpu": 1,
             "memory_mib": 1024,
             "timeout_s": self.settings.sandbox_timeout_s,
             "on_idle": "stop",

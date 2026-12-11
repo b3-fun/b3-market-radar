@@ -25,11 +25,11 @@ defaults:
 steps:
   - id: funding
     name: Fetch Hyperliquid predicted funding rates
-    uses: io.b3os/hyperliquid/get-funding-rates@1.0.1
+    uses: io.b3os/hyperliquid/get-funding-rates@1
     with: {}
   - id: fx
     name: Fetch ECB reference FX rates
-    uses: io.b3os/frankfurter/latest-rates@1.0.1
+    uses: io.b3os/frankfurter/latest-rates@1
     with:
       base: ${{ inputs.fx_base }}
       symbols:
@@ -39,7 +39,7 @@ steps:
         - CHF
   - id: prediction_markets
     name: Fetch active Polymarket markets
-    uses: io.b3os/polymarket/list-markets@1.2.0
+    uses: io.b3os/polymarket/list-markets@1
     with:
       limit: ${{ inputs.market_limit }}
       closed: false

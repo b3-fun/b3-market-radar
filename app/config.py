@@ -50,7 +50,7 @@ def load_settings() -> Settings:
         or os.getenv("B3OS_API_KEY")
         or ""
     ).strip()
-    model = (os.getenv("B3IQ_MODEL") or "b3iq/default").strip()
+    model = (os.getenv("B3IQ_MODEL") or "b3os/default").strip()
     data_dir = Path(os.getenv("DATA_DIR") or "./data").expanduser()
     sandbox_id = (
         os.getenv("B3IQ_SANDBOX_ID")

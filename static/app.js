@@ -11,6 +11,7 @@
     briefs: [],
     activeBrief: null,
     activeStream: null,
+    pollTimer: null,
     streamBuffer: "",
     searchOverride: null,
   };
@@ -1030,7 +1031,7 @@
   function renderBriefDetail(brief) {
     state.activeBrief = brief;
     $("brief-question").value = brief.question || "";
-    $("brief-model-tag").textContent = `${brief.model || "b3iq/default"} · ${brief.id}`;
+    $("brief-model-tag").textContent = `${brief.model || "b3os/default"} · ${brief.id}`;
     const pill = $("brief-status-pill");
     pill.textContent = (brief.status || "idle").toUpperCase();
     pill.className = `status-pill ${
@@ -1103,11 +1104,33 @@
       state.activeStream.close();
       state.activeStream = null;
     }
+    if (state.pollTimer) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
   }
 
   function connectBriefStream(briefId) {
     closeActiveStream();
     state.streamBuffer = "";
+    let finalized = false;
+
+    const finalizeBrief = (briefObj) => {
+      if (finalized) return;
+      finalized = true;
+      closeActiveStream();
+      $("btn-run-brief").disabled = false;
+      $("btn-run-brief").textContent = "Run Quant Brief";
+      if (briefObj) {
+        renderBriefDetail(briefObj);
+      }
+      void refreshBriefList().then(() => {
+        if (!briefObj && (!state.activeBrief || state.activeBrief.id !== briefId)) {
+          void loadBriefById(briefId);
+        }
+      });
+    };
+
     const es = new EventSource(`./api/briefs/${encodeURIComponent(briefId)}/stream`);
     state.activeStream = es;
 
@@ -1129,14 +1152,7 @@
       } else if (type === "brief") {
         renderBriefDetail(data);
       } else if (type === "done") {
-        closeActiveStream();
-        $("btn-run-brief").disabled = false;
-        $("btn-run-brief").textContent = "Run Quant Brief";
-        refreshBriefList().then(() => {
-          if (!state.activeBrief || state.activeBrief.id !== briefId) {
-            loadBriefById(briefId);
-          }
-        });
+        finalizeBrief(state.activeBrief && state.activeBrief.id === briefId && state.activeBrief.answer_markdown ? state.activeBrief : null);
       }
     };
 
@@ -1145,12 +1161,32 @@
     }
 
     es.onerror = () => {
-      if (es.readyState === EventSource.CLOSED) {
+      if (es.readyState === EventSource.CLOSED && finalized) {
         closeActiveStream();
         $("btn-run-brief").disabled = false;
         $("btn-run-brief").textContent = "Run Quant Brief";
       }
     };
+
+    // Lightweight polling fallback guarantees live brief completion behind SSE-buffering proxies.
+    state.pollTimer = setInterval(async () => {
+      if (finalized) return;
+      try {
+        const brief = await apiJson(`./api/briefs/${encodeURIComponent(briefId)}`, { method: "GET" });
+        if (brief.chart_svg && $("brief-chart-wrap").hidden) {
+          $("brief-chart-wrap").hidden = false;
+          renderSafeSvg($("brief-chart-slot"), brief.chart_svg);
+        }
+        if (brief.status === "completed" || brief.status === "failed") {
+          if (brief.status === "failed" && brief.error) {
+            showAlert("Quant Brief Error", brief.error);
+          }
+          finalizeBrief(brief);
+        }
+      } catch (_) {
+        // ignore transient poll failures while SSE is active
+      }
+    }, 1200);
   }
 
   // ---------- API Calls (strictly relative ./ paths) ----------
@@ -1287,12 +1323,21 @@
     }
   }
 
-  async function refreshBriefList() {
+  async function refreshBriefList(opts = {}) {
     try {
       const data = await apiJson("./api/briefs?limit=25", { method: "GET" });
       state.briefs = data.briefs || [];
       renderBriefList();
-    } catch (_) {}
+      if (opts.autoLoadLatest && !state.activeBrief) {
+        const latestCompleted = state.briefs.find((b) => b.status === "completed");
+        if (latestCompleted) {
+          await loadBriefById(latestCompleted.id);
+        }
+      }
+      return state.briefs;
+    } catch (_) {
+      return [];
+    }
   }
 
   async function loadBriefById(id) {
@@ -1470,7 +1515,7 @@
 
     loadHealth();
     loadLatestSnapshot();
-    refreshBriefList();
+    refreshBriefList({ autoLoadLatest: true });
   }
 
   document.addEventListener("DOMContentLoaded", init);

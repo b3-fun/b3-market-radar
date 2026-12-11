@@ -25,7 +25,7 @@
         <span id="mode-pill" class="status-pill status-pill--muted" title="Runtime mode">CONNECTING</span>
       </div>
       <div id="ticker-items" class="ticker-items" aria-live="off">
-        <span class="ticker-placeholder">Run a live scan to populate ECB FX, Hyperliquid funding APRs, and Morpho USDC yields.</span>
+        <span class="ticker-placeholder">Run a live scan to load FX, funding APRs, and Morpho yields.</span>
       </div>
       <div class="ticker-meta">
         <span id="last-scan-time" class="mono-dim">NO SCAN YET</span>
@@ -386,7 +386,7 @@
               </div>
 
               <label for="brief-question" class="sr-only">Market analysis question</label>
-              <textarea id="brief-question" class="textarea" rows="3" placeholder="Ask any cross-venue quant question, e.g. Compare Polymarket vs Kalshi odds on Fed rate cuts and compute implied annualized carry on top Hyperliquid perps net of Morpho USDC APY..."></textarea>
+              <textarea id="brief-question" class="textarea" rows="3" placeholder="Ask a cross-venue quant question (e.g. Fed rate cut odds vs Hyperliquid perp carry net of Morpho USDC APY)…"></textarea>
 
               <div class="preset-row" aria-label="Example quant prompts">
                 <button type="button" class="chip" data-prompt="Compare Polymarket vs Kalshi odds on Fed rate cuts and compute implied annualized carry on top Hyperliquid perps net of Morpho USDC APY.">Fed odds vs Hyperliquid carry</button>
@@ -420,7 +420,7 @@
                 <span id="brief-status-pill" class="status-pill status-pill--muted">IDLE</span>
               </div>
               <ol id="brief-timeline" class="timeline-list">
-                <li class="timeline-empty">Waiting for prompt. Every Action Pack call and sandbox step streams here in real time.</li>
+                <li class="timeline-empty">Pack calls and sandbox steps stream here live.</li>
               </ol>
             </div>
 
