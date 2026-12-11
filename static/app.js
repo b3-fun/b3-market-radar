@@ -3,6 +3,7 @@
 (() => {
   const SCHEME_KEY = "b3-market-radar-scheme";
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  const SVG_NS = "http://www.w3.org/2000/svg";
 
   const state = {
     snapshot: null,
@@ -14,9 +15,80 @@
     pollTimer: null,
     streamBuffer: "",
     searchOverride: null,
+    hasAutoSelectedTab: false,
+    tabsController: null,
   };
 
   const $ = (id) => document.getElementById(id);
+
+  // ---------- Small SVG Icon Helpers (12px for pills) ----------
+
+  function makeCircleCheckSvg() {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "12");
+    svg.setAttribute("height", "12");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2.1");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const c = document.createElementNS(SVG_NS, "circle");
+    c.setAttribute("cx", "12");
+    c.setAttribute("cy", "12");
+    c.setAttribute("r", "10");
+    const p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", "m9 12 2 2 4-4");
+    svg.append(c, p);
+    return svg;
+  }
+
+  function makeAlertCircleSvg() {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "12");
+    svg.setAttribute("height", "12");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2.1");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const c = document.createElementNS(SVG_NS, "circle");
+    c.setAttribute("cx", "12");
+    c.setAttribute("cy", "12");
+    c.setAttribute("r", "10");
+    const l1 = document.createElementNS(SVG_NS, "line");
+    l1.setAttribute("x1", "12");
+    l1.setAttribute("x2", "12");
+    l1.setAttribute("y1", "8");
+    l1.setAttribute("y2", "12");
+    const l2 = document.createElementNS(SVG_NS, "line");
+    l2.setAttribute("x1", "12");
+    l2.setAttribute("x2", "12.01");
+    l2.setAttribute("y1", "16");
+    l2.setAttribute("y2", "16");
+    svg.append(c, l1, l2);
+    return svg;
+  }
+
+  function setPillContent(el, { text, tone = "quiet", liveDot = false, icon = null }) {
+    el.replaceChildren();
+    el.className = "b3-pill";
+    el.dataset.tone = tone;
+    if (liveDot) {
+      const dot = document.createElement("span");
+      dot.className = "b3-live-dot";
+      dot.setAttribute("aria-hidden", "true");
+      el.appendChild(dot);
+    } else if (icon === "check") {
+      el.appendChild(makeCircleCheckSvg());
+    } else if (icon === "alert") {
+      el.appendChild(makeAlertCircleSvg());
+    }
+    el.appendChild(document.createTextNode(text));
+  }
 
   // ---------- Safe SVG & Markdown DOM Rendering ----------
 
@@ -48,7 +120,6 @@
     if (!root || root.tagName.toLowerCase() !== "svg" || parsed.querySelector("parsererror")) {
       return;
     }
-    const SVG_NS = "http://www.w3.org/2000/svg";
     function cloneNode(node) {
       if (node.nodeType === Node.TEXT_NODE) {
         return document.createTextNode(node.textContent || "");
@@ -81,7 +152,7 @@
           el.setAttribute("fill", "#fafafa");
           if (!el.getAttribute("stroke")) el.setAttribute("stroke", "#e4e4e7");
         } else if (!isDark && (fill === "#d9d9d9" || fill === "#ffffff")) {
-          el.setAttribute("fill", "#111114");
+          el.setAttribute("fill", "#3f3f46");
         } else if (!isDark && fill === "#9496a8") {
           el.setAttribute("fill", "#71717a");
         } else if (!isDark && stroke === "#535c89") {
@@ -91,11 +162,11 @@
             el.setAttribute("fill", "#1b1c20");
             el.setAttribute("stroke", "#34353a");
           }
-        } else if (isDark && fill === "#111114") {
-          el.setAttribute("fill", "#f4f4f6");
-        } else if (isDark && (fill === "#3f3f46" || fill === "#52525b")) {
+        } else if (isDark && (fill === "#111114" || fill === "#3f3f46")) {
+          el.setAttribute("fill", "#eeeef0");
+        } else if (isDark && (fill === "#52525b" || fill === "#71717a")) {
           el.setAttribute("fill", "#a2a6ae");
-        } else if (isDark && stroke === "#d4d4d8") {
+        } else if (isDark && (stroke === "#d4d4d8" || stroke === "#e4e4e7")) {
           el.setAttribute("stroke", "#34353a");
         }
       });
@@ -238,20 +309,33 @@
     if (!iso) return "—";
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
-  function showAlert(title, message) {
+  function fmtCount(val) {
+    const n = Number(val || 0);
+    if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+    if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+    return n.toLocaleString();
+  }
+
+  function showAlert(title, message, tone = "error") {
+    const banner = $("alert-banner");
     $("alert-title").textContent = title;
     $("alert-message").textContent = message;
-    $("alert-banner").hidden = false;
+    if (tone === "info") {
+      banner.dataset.tone = "info";
+    } else {
+      delete banner.dataset.tone;
+    }
+    banner.hidden = false;
   }
 
   function clearAlert() {
     $("alert-banner").hidden = true;
   }
 
-  // ---------- Color Scheme Toggle (B3IQ Light Zinc default + Dark Zinc toggle) ----------
+  // ---------- Color Scheme Toggle ----------
 
   function applySchemeMeta(scheme) {
     const theme = scheme === "dark" ? "dark" : "light";
@@ -284,6 +368,19 @@
 
   // ---------- Accessible Tabs ----------
 
+  function syncPrimaryCtaForTab(panelId) {
+    const scanBtn = $("btn-scan");
+    if (!scanBtn) return;
+    // Keep strictly ONE brand primary CTA visible per view.
+    if (panelId === "panel-copilot") {
+      scanBtn.classList.remove("b3-btn-brand");
+      scanBtn.classList.add("b3-btn-raised");
+    } else {
+      scanBtn.classList.remove("b3-btn-raised");
+      scanBtn.classList.add("b3-btn-brand");
+    }
+  }
+
   function setupTabs() {
     const tabs = [...document.querySelectorAll('[role="tab"]')];
     const panels = [...document.querySelectorAll('[role="tabpanel"]')];
@@ -305,6 +402,7 @@
           p.removeAttribute("tabindex");
         }
       }
+      syncPrimaryCtaForTab(targetId);
       if (focusTab) tab.focus();
     }
 
@@ -334,7 +432,7 @@
     return { activateTab };
   }
 
-  // ---------- Sortable Tables (Invoker commands + moveBefore fallback) ----------
+  // ---------- Sortable Tables (Invoker commands + clean fallback) ----------
 
   function setupSortableTable(table) {
     const tbody = table.tBodies[0];
@@ -411,16 +509,21 @@
   function makeSignalPill(signal) {
     const span = document.createElement("span");
     if (signal === "buy_polymarket_sell_kalshi") {
-      span.className = "status-pill status-pill--blue";
-      span.textContent = "BUY POLY / SELL KALSHI";
+      setPillContent(span, { text: "Buy Poly / Sell Kalshi", tone: "brand" });
     } else if (signal === "buy_kalshi_sell_polymarket") {
-      span.className = "status-pill status-pill--ok";
-      span.textContent = "BUY KALSHI / SELL POLY";
+      setPillContent(span, { text: "Buy Kalshi / Sell Poly", tone: "success" });
     } else {
-      span.className = "status-pill status-pill--muted";
-      span.textContent = "NO NET EDGE";
+      setPillContent(span, { text: "No net edge", tone: "quiet" });
     }
     return span;
+  }
+
+  function updateTabBadge(elId, count) {
+    const el = $(elId);
+    if (!el) return;
+    const n = Number(count || 0);
+    el.textContent = String(n);
+    el.hidden = n <= 0;
   }
 
   function renderTicker(snap) {
@@ -448,96 +551,157 @@
       }
     }
 
-    const funding = snap.funding || [];
-    for (const row of funding.slice(0, 4)) {
-      const tone = row.annualized_apr_pct >= 0 ? "pos" : "neg";
-      addChip(`HL:${row.coin}`, `${fmtPct(row.annualized_apr_pct, 1, true)} APR`, tone);
-    }
-
     const vault = (snap.morpho_vaults || [])[0];
     if (vault) {
-      addChip(`MORPHO:${vault.asset}`, `${fmtPct(vault.net_apy_pct, 2)} APY`, "pos");
+      addChip(`Morpho ${vault.asset}`, `${fmtPct(vault.net_apy_pct, 2)}`, "pos");
     }
 
-    $("last-scan-time").textContent = `SCAN ${fmtTime(snap.created_at)}`;
-    $("snapshot-id-pill").textContent = `SNAPSHOT ${snap.id || "—"}`;
+    const funding = snap.funding || [];
+    for (const row of funding.slice(0, 3)) {
+      const tone = row.annualized_apr_pct >= 0 ? "pos" : "neg";
+      addChip(`HL ${row.coin}`, `${fmtPct(row.annualized_apr_pct, 1, true)}`, tone);
+    }
+
+    const updatedStr = `Updated ${fmtTime(snap.created_at)}`;
+    $("last-scan-time").textContent = updatedStr;
+    $("desk-meta-text").textContent = updatedStr;
   }
 
   function renderKpis(snap) {
     if (!snap) return;
     const sum = snap.summary || {};
     const latestMeta = state.snapshots[0] || {};
+    const poly = snap.polymarket_markets || [];
+    const kalshi = snap.kalshi_markets || [];
+    const divergences = snap.divergences || [];
+    const funding = snap.funding || [];
+    const vaults = snap.morpho_vaults || [];
+    const dexPairs = snap.dex?.pairs || [];
+    const dexBoosted = snap.dex?.boosted || [];
 
     const setDelta = (elId, val, unit) => {
       const el = $(elId);
-      if (val === null || val === undefined) {
-        el.textContent = "—";
-        el.className = "delta-badge";
+      if (val === null || val === undefined || Math.abs(Number(val)) < 0.01) {
+        el.textContent = "";
+        el.hidden = true;
         return;
       }
       const n = Number(val);
       el.textContent = `${n > 0 ? "+" : ""}${n.toFixed(2)}${unit}`;
       el.className = `delta-badge ${n >= 0 ? "delta-badge--pos" : "delta-badge--neg"}`;
+      el.hidden = false;
     };
 
-    $("kpi-spread-value").textContent = sum.top_spread_pp != null ? `${Number(sum.top_spread_pp).toFixed(1)} pp` : "0.0 pp";
-    $("kpi-spread-sub").textContent = `${sum.divergence_count || 0} matched (${sum.actionable_divergences || 0} net positive)`;
-    setDelta("kpi-spread-delta", latestMeta.delta_spread_pp, "pp");
+    // Slot 1: Top prediction spread (or Active markets when no direct overlap)
+    if (divergences.length > 0 && sum.top_spread_pp != null) {
+      $("kpi-spread-label").textContent = "Top prediction spread";
+      $("kpi-spread-value").textContent = `${Number(sum.top_spread_pp).toFixed(1)} pp`;
+      $("kpi-spread-sub").textContent = `${sum.divergence_count || divergences.length} matched · ${sum.actionable_divergences || 0} net positive`;
+      setDelta("kpi-spread-delta", latestMeta.delta_spread_pp, " pp");
+    } else {
+      const totalMarkets = poly.length + kalshi.length;
+      $("kpi-spread-label").textContent = "Active markets";
+      $("kpi-spread-value").textContent = `${totalMarkets} tracked`;
+      $("kpi-spread-sub").textContent = `${poly.length} Polymarket · ${kalshi.length} Kalshi open`;
+      setDelta("kpi-spread-delta", null, "");
+    }
 
-    $("kpi-funding-value").textContent = sum.top_funding_apr != null ? `${sum.top_funding_coin} ${fmtPct(sum.top_funding_apr, 1, true)}` : "—";
-    const firstFunding = (snap.funding || [])[0];
-    $("kpi-funding-sub").textContent = firstFunding?.net_carry_vs_morpho_pct != null
-      ? `Net vs Morpho: ${fmtPct(firstFunding.net_carry_vs_morpho_pct, 1, true)} APR`
-      : "Hourly predicted rate annualized";
-    setDelta("kpi-funding-delta", latestMeta.delta_funding_apr, "%");
+    // Slot 2: Peak Hyperliquid funding (or Top Polymarket 24h volume when Hyperliquid upstream is unavailable)
+    if (funding.length > 0 && sum.top_funding_apr != null) {
+      const firstFunding = funding[0];
+      $("kpi-funding-label").textContent = "Peak perp funding";
+      $("kpi-funding-value").textContent = `${sum.top_funding_coin} ${fmtPct(sum.top_funding_apr, 1, true)}`;
+      $("kpi-funding-sub").textContent = firstFunding?.net_carry_vs_morpho_pct != null
+        ? `Net vs Morpho: ${fmtPct(firstFunding.net_carry_vs_morpho_pct, 1, true)} APR`
+        : "Hyperliquid hourly rate annualized";
+      setDelta("kpi-funding-delta", latestMeta.delta_funding_apr, "%");
+    } else if (poly.length > 0 && (poly[0].volume_24h || 0) > 0) {
+      $("kpi-funding-label").textContent = "Top Polymarket 24h vol";
+      $("kpi-funding-value").textContent = fmtUsd(poly[0].volume_24h);
+      $("kpi-funding-sub").textContent = poly[0].title;
+      $("kpi-funding-sub").title = poly[0].title;
+      setDelta("kpi-funding-delta", null, "");
+    } else {
+      $("kpi-funding-label").textContent = "DEX liquidity pools";
+      $("kpi-funding-value").textContent = `${dexPairs.length} pools`;
+      $("kpi-funding-sub").textContent = `${dexBoosted.length} promoted tokens tracked`;
+      setDelta("kpi-funding-delta", null, "");
+    }
 
+    // Slot 3: Best Morpho USDC APY
+    const topVault = vaults[0];
+    $("kpi-morpho-label").textContent = "Best Morpho USDC APY";
     $("kpi-morpho-value").textContent = sum.best_morpho_apy != null ? fmtPct(sum.best_morpho_apy, 2) : "—";
-    const topVault = (snap.morpho_vaults || [])[0];
     $("kpi-morpho-sub").textContent = topVault
-      ? `${topVault.name} · TVL ${fmtUsd(topVault.tvl_usd)}`
+      ? `${topVault.name} · ${fmtUsd(topVault.tvl_usd)} TVL`
       : "Ethereum mainnet MetaMorpho net yield";
     setDelta("kpi-morpho-delta", latestMeta.delta_morpho_apy, "%");
 
+    // Slot 4: Scan latency & active feed health (quiet, zero screaming yellow)
     const ok = sum.packs_ok || 0;
-    const total = ok + (sum.packs_failed || 0);
+    const failed = sum.packs_failed || 0;
+    const total = ok + failed;
     const badge = $("kpi-packs-badge");
-    badge.textContent = `${ok}/${total || 8} CALLS`;
-    badge.className = `status-pill ${sum.packs_failed ? "status-pill--warn" : "status-pill--ok"}`;
-    $("kpi-packs-value").textContent = `${snap.duration_ms ? `${Math.round(snap.duration_ms)} ms` : "0 keys"}`;
-    $("kpi-packs-sub").textContent = `${snap.source_mode === "demo" ? "DEMO_MODE=1 fixture" : "Keyless B3IQ Action Packs"} · 0 external secrets`;
+    badge.hidden = total === 0;
+    if (total > 0) {
+      setPillContent(badge, {
+        text: `${ok}/${total} feeds`,
+        tone: failed === 0 ? "success" : "quiet",
+        icon: "check",
+      });
+      if (failed > 0) {
+        const failedRefs = (snap.pack_calls || [])
+          .filter((c) => c.status !== "ok")
+          .map((c) => c.ref || `${c.pack}/${c.action}`)
+          .join(", ");
+        badge.title = `Partial feed availability (${failedRefs} temporarily unavailable)`;
+      } else {
+        badge.title = "All market feeds responding";
+      }
+    }
+    $("kpi-packs-label").textContent = "Scan latency";
+    $("kpi-packs-value").textContent = snap.duration_ms ? `${Math.round(snap.duration_ms)} ms` : "—";
+    $("kpi-packs-sub").textContent = snap.source_mode === "demo"
+      ? `Demo fixture · ${vaults.length} vaults · ${dexPairs.length} DEX pools`
+      : `${vaults.length} Morpho vaults · ${dexPairs.length} DEX pools`;
   }
 
-  function renderSpreadsView(data) {
+  function renderSpreadsView(data, { searchQuery = "" } = {}) {
     const divergences = data.divergences || [];
     const poly = data.polymarket_markets || [];
     const kalshi = data.kalshi_markets || [];
 
-    $("count-spreads").textContent = String(divergences.length);
-    $("poly-count").textContent = `${poly.length} markets`;
-    $("kalshi-count").textContent = `${kalshi.length} markets`;
+    updateTabBadge("count-spreads", divergences.length > 0 ? divergences.length : poly.length + kalshi.length);
+    $("poly-count").textContent = `${poly.length} ${poly.length === 1 ? "market" : "markets"}`;
+    $("kalshi-count").textContent = `${kalshi.length} ${kalshi.length === 1 ? "contract" : "contracts"}`;
 
+    const emptyWell = $("spreads-empty-well");
+    const tableWrap = $("spreads-table-wrap");
     const tbody = $("tbody-spreads");
     tbody.replaceChildren();
+
     if (!divergences.length) {
-      const tr = document.createElement("tr");
-      const td = document.createElement("td");
-      td.colSpan = 8;
-      td.className = "empty-cell";
-      td.textContent = "No matched Polymarket ↔ Kalshi pairs above similarity threshold. Try a targeted cross-venue search (e.g. 'fed' or 'bitcoin').";
-      tr.appendChild(td);
-      tbody.appendChild(tr);
+      tableWrap.hidden = true;
+      emptyWell.hidden = false;
+      $("spreads-empty-text").textContent = searchQuery
+        ? `No overlapping contracts matched "${searchQuery}". Try another topic:`
+        : "No direct Polymarket–Kalshi overlap in top list. Try a topic search:";
     } else {
+      emptyWell.hidden = true;
+      tableWrap.hidden = false;
       for (const row of divergences) {
         const tr = document.createElement("tr");
 
         const tdTitle = document.createElement("td");
         tdTitle.className = "cell-title";
         tdTitle.dataset.value = row.polymarket_title;
+        tdTitle.title = `${row.polymarket_title}\nKalshi (${row.kalshi_ticker}): ${row.kalshi_title}`;
         const mainText = document.createElement("div");
+        mainText.className = "title-clamp";
         mainText.textContent = row.polymarket_title;
         const subText = document.createElement("span");
         subText.className = "cell-sub";
-        subText.textContent = `Kalshi [${row.kalshi_ticker}]: ${row.kalshi_title}`;
+        subText.textContent = `Kalshi: ${row.kalshi_title}`;
         tdTitle.append(mainText, subText);
 
         const tdPoly = document.createElement("td");
@@ -586,7 +750,7 @@
       const td = document.createElement("td");
       td.colSpan = 4;
       td.className = "empty-cell";
-      td.textContent = "No Polymarket contracts returned.";
+      td.textContent = "No active Polymarket contracts returned.";
       tr.appendChild(td);
       polyBody.appendChild(tr);
     } else {
@@ -595,16 +759,20 @@
         const tdQ = document.createElement("td");
         tdQ.className = "cell-title";
         tdQ.dataset.value = m.title;
+        tdQ.title = m.title;
         if (m.url && /^https:\/\//.test(m.url)) {
           const a = document.createElement("a");
-          a.className = "cell-link";
+          a.className = "cell-link title-clamp";
           a.href = m.url;
           a.target = "_blank";
           a.rel = "noopener noreferrer";
           a.textContent = m.title;
           tdQ.appendChild(a);
         } else {
-          tdQ.textContent = m.title;
+          const div = document.createElement("div");
+          div.className = "title-clamp";
+          div.textContent = m.title;
+          tdQ.appendChild(div);
         }
         const tdP = document.createElement("td");
         tdP.className = "num";
@@ -630,7 +798,7 @@
       const td = document.createElement("td");
       td.colSpan = 4;
       td.className = "empty-cell";
-      td.textContent = "No Kalshi contracts returned.";
+      td.textContent = "No active single-event Kalshi contracts returned. Try a topic search above.";
       tr.appendChild(td);
       kalshiBody.appendChild(tr);
     } else {
@@ -639,12 +807,22 @@
         const tdT = document.createElement("td");
         tdT.className = "cell-title";
         tdT.dataset.value = m.title;
-        const name = document.createElement("div");
-        name.textContent = m.title;
-        const tick = document.createElement("span");
-        tick.className = "cell-sub";
-        tick.textContent = m.ticker;
-        tdT.append(name, tick);
+        // Move raw Kalshi ticker into secondary hover metadata instead of noisy stacked text
+        tdT.title = m.ticker ? `${m.title} (${m.ticker})` : m.title;
+        if (m.url && /^https:\/\//.test(m.url)) {
+          const a = document.createElement("a");
+          a.className = "cell-link title-clamp";
+          a.href = m.url;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = m.title;
+          tdT.appendChild(a);
+        } else {
+          const div = document.createElement("div");
+          div.className = "title-clamp";
+          div.textContent = m.title;
+          tdT.appendChild(div);
+        }
         const tdP = document.createElement("td");
         tdP.className = "num";
         tdP.dataset.value = String(m.yes_prob);
@@ -652,11 +830,11 @@
         const tdV = document.createElement("td");
         tdV.className = "num";
         tdV.dataset.value = String(m.volume || 0);
-        tdV.textContent = Number(m.volume || 0).toLocaleString();
+        tdV.textContent = fmtCount(m.volume);
         const tdO = document.createElement("td");
         tdO.className = "num";
         tdO.dataset.value = String(m.open_interest || 0);
-        tdO.textContent = Number(m.open_interest || 0).toLocaleString();
+        tdO.textContent = fmtCount(m.open_interest);
         tr.append(tdT, tdP, tdV, tdO);
         kalshiBody.appendChild(tr);
       }
@@ -665,9 +843,20 @@
 
   function renderFundingView(snap, filterText = "") {
     const allRows = snap?.funding || [];
+    updateTabBadge("count-funding", allRows.length);
+
+    const emptyWell = $("funding-empty-well");
+    const content = $("funding-content");
+    if (!allRows.length) {
+      emptyWell.hidden = false;
+      content.hidden = true;
+      return;
+    }
+    emptyWell.hidden = true;
+    content.hidden = false;
+
     const q = filterText.trim().toLowerCase();
     const rows = q ? allRows.filter((r) => r.coin.toLowerCase().includes(q)) : allRows;
-    $("count-funding").textContent = String(allRows.length);
 
     renderSafeSvg($("funding-chart-slot"), snap?.chart_svg || "");
 
@@ -678,7 +867,7 @@
       const td = document.createElement("td");
       td.colSpan = 9;
       td.className = "empty-cell";
-      td.textContent = q ? `No Hyperliquid perps matching "${filterText}".` : "No funding rows available.";
+      td.textContent = `No Hyperliquid perps matching "${filterText}".`;
       tr.appendChild(td);
       tbody.appendChild(tr);
       return;
@@ -688,7 +877,7 @@
       const tr = document.createElement("tr");
 
       const tdCoin = document.createElement("td");
-      tdCoin.className = "cell-title tabular";
+      tdCoin.className = "cell-title";
       tdCoin.dataset.value = r.coin;
       tdCoin.textContent = r.coin;
 
@@ -730,12 +919,15 @@
       const tdDir = document.createElement("td");
       tdDir.dataset.value = r.direction;
       const pill = document.createElement("span");
-      pill.className = `status-pill ${
-        r.direction === "positive_carry" ? "status-pill--ok"
-        : r.direction === "negative_carry" ? "status-pill--err"
-        : "status-pill--muted"
-      }`;
-      pill.textContent = r.direction.replace("_", " ");
+      const dirLabel =
+        r.direction === "positive_carry" ? "Positive carry"
+        : r.direction === "negative_carry" ? "Negative carry"
+        : "Neutral";
+      const dirTone =
+        r.direction === "positive_carry" ? "success"
+        : r.direction === "negative_carry" ? "error"
+        : "quiet";
+      setPillContent(pill, { text: dirLabel, tone: dirTone });
       tdDir.appendChild(pill);
 
       tr.append(tdCoin, tdMid, tdRate, tdApr, tdBin, tdByb, tdCex, tdCarry, tdDir);
@@ -748,10 +940,10 @@
     const pairs = snap?.dex?.pairs || [];
     const boosted = snap?.dex?.boosted || [];
 
-    $("count-defi").textContent = String(vaults.length + pairs.length);
-    $("morpho-count").textContent = `${vaults.length} vaults`;
-    $("dex-pairs-count").textContent = `${pairs.length} pairs`;
-    $("dex-boosted-count").textContent = `${boosted.length} tokens`;
+    updateTabBadge("count-defi", vaults.length + pairs.length);
+    $("morpho-count").textContent = `${vaults.length} ${vaults.length === 1 ? "vault" : "vaults"}`;
+    $("dex-pairs-count").textContent = `${pairs.length} ${pairs.length === 1 ? "pair" : "pairs"}`;
+    $("dex-boosted-count").textContent = `${boosted.length} ${boosted.length === 1 ? "token" : "tokens"}`;
 
     const mBody = $("tbody-morpho");
     mBody.replaceChildren();
@@ -772,7 +964,7 @@
         tdN.textContent = `${v.name} (${v.asset})`;
         const tdC = document.createElement("td");
         tdC.dataset.value = v.chain_name;
-        tdC.textContent = v.chain_name;
+        tdC.textContent = v.chain_name.charAt(0).toUpperCase() + v.chain_name.slice(1);
         const tdG = document.createElement("td");
         tdG.className = "num";
         tdG.dataset.value = String(v.apy_pct);
@@ -786,8 +978,11 @@
         tdTvl.dataset.value = String(v.tvl_usd ?? 0);
         tdTvl.textContent = fmtUsd(v.tvl_usd);
         const tdAddr = document.createElement("td");
-        tdAddr.className = "mono-dim";
+        tdAddr.className = "mono";
+        tdAddr.style.fontSize = "12px";
+        tdAddr.style.color = "var(--app-stext)";
         tdAddr.textContent = v.address ? `${v.address.slice(0, 8)}…${v.address.slice(-6)}` : "—";
+        tdAddr.title = v.address || "";
         tr.append(tdN, tdC, tdG, tdNet, tdTvl, tdAddr);
         mBody.appendChild(tr);
       }
@@ -859,7 +1054,6 @@
       for (const b of boosted.slice(0, 15)) {
         const tr = document.createElement("tr");
         const tdChain = document.createElement("td");
-        tdChain.className = "tabular";
         tdChain.dataset.value = b.chain_id;
         tdChain.textContent = b.chain_id;
         const tdTok = document.createElement("td");
@@ -867,7 +1061,8 @@
           ? `${b.token_address.slice(0, 8)}…${b.token_address.slice(-6)}`
           : b.token_address;
         const head = document.createElement("div");
-        head.className = "tabular";
+        head.className = "mono";
+        head.style.fontSize = "12px";
         head.textContent = shortAddr;
         const desc = document.createElement("span");
         desc.className = "cell-sub";
@@ -876,7 +1071,7 @@
         const tdAmt = document.createElement("td");
         tdAmt.className = "num";
         tdAmt.dataset.value = String(b.total_amount || b.amount || 0);
-        tdAmt.textContent = String(Math.round(b.total_amount || b.amount || 0));
+        tdAmt.textContent = fmtCount(b.total_amount || b.amount || 0);
         tr.append(tdChain, tdTok, tdAmt);
         bBody.appendChild(tr);
       }
@@ -890,7 +1085,7 @@
       slot.replaceChildren();
       const p = document.createElement("p");
       p.className = "empty-cell";
-      p.textContent = "Capture 2+ scans to plot historical Hyperliquid funding & Morpho APY drift.";
+      p.textContent = "Capture 2+ scans to plot historical funding and Morpho APY drift.";
       slot.appendChild(p);
       return;
     }
@@ -899,7 +1094,7 @@
     const h = 150;
     const padL = 44;
     const padR = 16;
-    const padT = 26;
+    const padT = 28;
     const padB = 24;
     const fundingVals = driftSeries.map((d) => Number(d.top_funding_apr ?? 0));
     const morphoVals = driftSeries.map((d) => Number(d.best_morpho_apy ?? 0));
@@ -919,18 +1114,18 @@
     const bgStroke = isDark ? "#34353a" : "#e4e4e7";
     const labelFill = isDark ? "#a2a6ae" : "#71717a";
     const gridStroke = isDark ? "#34353a" : "#d4d4d8";
-    const hlStroke = isDark ? "#4c82ff" : "#306aff";
+    const hlStroke = isDark ? "#5693ff" : "#306aff";
     const morphoStroke = isDark ? "#4ade80" : "#00c85a";
 
     const svg = [
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="Historical Funding and Morpho APY Drift">`,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="Historical funding and Morpho APY drift">`,
       `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="8" fill="${bgFill}" stroke="${bgStroke}"/>`,
-      `<text x="14" y="17" fill="${labelFill}" font-size="10" font-weight="600" font-family="ui-monospace, monospace">PEAK HL FUNDING APR (BLUE) VS MORPHO USDC APY (GREEN)</text>`,
+      `<text x="14" y="18" fill="${labelFill}" font-size="11" font-weight="500" font-family="Manrope App, ui-sans-serif, system-ui, sans-serif">Peak funding APR (blue) vs Morpho USDC APY (green)</text>`,
       `<line x1="${padL}" y1="${yOf(0).toFixed(1)}" x2="${w - padR}" y2="${yOf(0).toFixed(1)}" stroke="${gridStroke}" stroke-width="1" stroke-dasharray="3 3"/>`,
       `<polyline fill="none" stroke="${hlStroke}" stroke-width="2" points="${ptsFunding}"/>`,
       `<polyline fill="none" stroke="${morphoStroke}" stroke-width="2" points="${ptsMorpho}"/>`,
-      `<text x="6" y="${padT + 4}" fill="${labelFill}" font-size="10" font-family="ui-monospace, monospace">${maxV.toFixed(0)}%</text>`,
-      `<text x="6" y="${h - padB}" fill="${labelFill}" font-size="10" font-family="ui-monospace, monospace">${minV.toFixed(0)}%</text>`,
+      `<text x="6" y="${padT + 4}" fill="${labelFill}" font-size="10.5" font-family="Manrope App, ui-sans-serif, system-ui, sans-serif">${maxV.toFixed(0)}%</text>`,
+      `<text x="6" y="${h - padB}" fill="${labelFill}" font-size="10.5" font-family="Manrope App, ui-sans-serif, system-ui, sans-serif">${minV.toFixed(0)}%</text>`,
       `</svg>`,
     ].join("");
     renderSafeSvg(slot, svg);
@@ -946,17 +1141,19 @@
     if (!calls.length) {
       const p = document.createElement("p");
       p.className = "empty-cell";
-      p.textContent = "No Action Pack calls recorded yet.";
+      p.textContent = "No action pack calls recorded yet.";
       grid.appendChild(p);
     } else {
       for (const c of calls) {
         const div = document.createElement("div");
         div.className = "trace-item";
         const left = document.createElement("span");
+        left.className = "trace-item__ref";
         left.textContent = c.ref || `${c.pack}/${c.action}`;
         const right = document.createElement("span");
-        right.className = c.status === "ok" ? "val-pos" : "val-neg";
-        right.textContent = c.status === "ok" ? `${Math.round(c.duration_ms || 0)}ms` : (c.error || "ERR");
+        right.className = c.status === "ok" ? "val-pos tabular-nums" : "val-neg";
+        right.textContent = c.status === "ok" ? `${Math.round(c.duration_ms || 0)} ms` : "Unavailable";
+        right.title = c.error || "";
         div.append(left, right);
         grid.appendChild(div);
       }
@@ -967,7 +1164,7 @@
     if (!state.snapshots.length) {
       const li = document.createElement("li");
       li.className = "empty-cell";
-      li.textContent = "No snapshots stored in SQLite yet.";
+      li.textContent = "No snapshots saved yet.";
       list.appendChild(li);
     } else {
       for (const s of state.snapshots) {
@@ -976,9 +1173,14 @@
         btn.type = "button";
         btn.className = "snapshot-list__btn";
         const left = document.createElement("span");
-        left.textContent = `${s.id} · ${fmtTime(s.created_at)} · ${s.source_mode.toUpperCase()}`;
+        left.textContent = `${fmtTime(s.created_at)} · ${s.source_mode === "demo" ? "Demo" : "Live"}`;
         const right = document.createElement("span");
-        right.textContent = `Spread ${s.top_spread_pp != null ? `${s.top_spread_pp.toFixed(1)}pp` : "—"} · HL ${s.top_funding_apr != null ? fmtPct(s.top_funding_apr, 1, true) : "—"} · Morpho ${s.best_morpho_apy != null ? fmtPct(s.best_morpho_apy, 2) : "—"}`;
+        right.style.color = "var(--app-stext)";
+        const parts = [];
+        if (s.top_spread_pp != null) parts.push(`Spread ${s.top_spread_pp.toFixed(1)} pp`);
+        if (s.top_funding_apr != null) parts.push(`HL ${fmtPct(s.top_funding_apr, 1, true)}`);
+        if (s.best_morpho_apy != null) parts.push(`Morpho ${fmtPct(s.best_morpho_apy, 2)}`);
+        right.textContent = parts.join(" · ") || "Snapshot captured";
         btn.append(left, right);
         btn.addEventListener("click", async () => {
           await loadSnapshotById(s.id);
@@ -997,13 +1199,24 @@
     renderTicker(snap);
     renderKpis(snap);
     renderSpreadsView(snap);
-    renderFundingView(snap, $("funding-filter").value);
     renderDefiView(snap);
+    renderFundingView(snap, $("funding-filter").value);
+
+    // On first load, if prediction books are empty while DeFi vaults are populated, land on DeFi yields & DEX.
+    if (!state.hasAutoSelectedTab && state.tabsController) {
+      state.hasAutoSelectedTab = true;
+      const polyCount = (snap.polymarket_markets || []).length;
+      const kalshiCount = (snap.kalshi_markets || []).length;
+      const defiCount = (snap.morpho_vaults || []).length + (snap.dex?.pairs || []).length;
+      if (polyCount === 0 && kalshiCount === 0 && defiCount > 0) {
+        state.tabsController.activateTab($("tab-defi"), false);
+      }
+    }
   }
 
   // ---------- Briefs & Live SSE Quant Copilot ----------
 
-  function appendTimelineRow(tag, text, rightText = "", variant = "") {
+  function appendTimelineRow(tag, text, rightText = "", tone = "brand") {
     const list = $("brief-timeline");
     const empty = list.querySelector(".timeline-empty");
     if (empty) empty.remove();
@@ -1013,21 +1226,20 @@
     const left = document.createElement("div");
     left.className = "timeline-item__left";
     const badge = document.createElement("span");
-    badge.className = `timeline-tag${variant ? ` timeline-tag--${variant}` : ""}`;
-    badge.textContent = tag;
+    setPillContent(badge, { text: tag, tone });
     const msg = document.createElement("span");
     msg.textContent = text;
     left.append(badge, msg);
 
     const right = document.createElement("span");
-    right.className = "mono-dim";
+    right.className = "b3-label tabular-nums";
     right.textContent = rightText;
     li.append(left, right);
     list.appendChild(li);
   }
 
   function renderBriefList() {
-    $("count-briefs").textContent = String(state.briefs.length);
+    updateTabBadge("count-briefs", state.briefs.length);
     const list = $("brief-history-list");
     list.replaceChildren();
     if (!state.briefs.length) {
@@ -1041,9 +1253,10 @@
       const li = document.createElement("li");
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "brief-list__btn";
+      btn.className = "b3-nav-item brief-list__btn";
       if (state.activeBrief && state.activeBrief.id === b.id) {
-        btn.setAttribute("aria-current", "true");
+        btn.classList.add("active");
+        btn.setAttribute("aria-current", "page");
       }
       const q = document.createElement("span");
       q.className = "brief-list__q";
@@ -1053,7 +1266,7 @@
       const left = document.createElement("span");
       left.textContent = fmtTime(b.created_at);
       const right = document.createElement("span");
-      right.textContent = b.status.toUpperCase();
+      right.textContent = b.status === "completed" ? "Ready" : b.status === "failed" ? "Failed" : "Running";
       meta.append(left, right);
       btn.append(q, meta);
       btn.addEventListener("click", () => loadBriefById(b.id));
@@ -1065,14 +1278,16 @@
   function renderBriefDetail(brief) {
     state.activeBrief = brief;
     $("brief-question").value = brief.question || "";
-    $("brief-model-tag").textContent = `${brief.model || "b3os/default"} · ${brief.id}`;
+    $("brief-meta-tag").textContent = brief.created_at ? `Generated ${fmtTime(brief.created_at)}` : "";
+
     const pill = $("brief-status-pill");
-    pill.textContent = (brief.status || "idle").toUpperCase();
-    pill.className = `status-pill ${
-      brief.status === "completed" ? "status-pill--ok"
-      : brief.status === "failed" ? "status-pill--err"
-      : "status-pill--blue"
-    }`;
+    if (brief.status === "completed") {
+      setPillContent(pill, { text: "Ready", tone: "success", icon: "check" });
+    } else if (brief.status === "failed") {
+      setPillContent(pill, { text: "Failed", tone: "error", icon: "alert" });
+    } else {
+      setPillContent(pill, { text: "Running", tone: "brand" });
+    }
 
     const timeline = $("brief-timeline");
     timeline.replaceChildren();
@@ -1097,11 +1312,11 @@
 
     renderSafeMarkdown($("brief-markdown"), brief.answer_markdown || "");
     $("sandbox-stdout").textContent = brief.quant_stdout || (brief.quant_stderr || "No stdout captured.");
-    $("sandbox-code").textContent = brief.quant_code || "Sandbox execution disabled for this brief.";
+    $("sandbox-code").textContent = brief.quant_code || "Sandbox execution skipped for this brief.";
     const sbMeta = brief.metrics?.sandbox;
-    $("sandbox-meta-label").textContent = sbMeta
-      ? `${sbMeta.sandbox_id || "sandbox"} · ${sbMeta.duration_ms ? `${Math.round(sbMeta.duration_ms)}ms` : sbMeta.status}`
-      : (brief.include_quant_sandbox ? "code-interpreter" : "Skipped");
+    $("sandbox-meta-label").textContent = sbMeta?.duration_ms
+      ? `Verified in ${Math.round(sbMeta.duration_ms)} ms`
+      : (brief.include_quant_sandbox ? "Isolated Python" : "Skipped");
 
     $("btn-export-brief-md").disabled = !brief.answer_markdown;
     $("btn-export-brief-json").disabled = false;
@@ -1110,26 +1325,27 @@
 
   function renderSseTimelineEvent(type, data) {
     if (type === "status") {
-      appendTimelineRow(data.stage || "status", data.message || "", "");
+      const stage = data.stage ? data.stage.charAt(0).toUpperCase() + data.stage.slice(1) : "Status";
+      appendTimelineRow(stage, data.message || "", "", "brand");
     } else if (type === "pack_call") {
       const ok = data.status === "ok";
       appendTimelineRow(
-        "pack",
+        "Feed",
         data.ref || data.key || "action",
-        ok ? `${Math.round(data.duration_ms || 0)}ms` : (data.error || "error"),
-        ok ? "ok" : "err"
+        ok ? `${Math.round(data.duration_ms || 0)} ms` : "Unavailable",
+        ok ? "success" : "error"
       );
     } else if (type === "sandbox") {
       const phase = data.phase || "run";
       const ok = phase !== "error" && data.status !== "error";
       appendTimelineRow(
-        `sandbox:${phase}`,
-        data.message || `code-interpreter (${data.sandbox_id || "ephemeral"}, egress: deny)`,
-        data.duration_ms ? `${Math.round(data.duration_ms)}ms` : (data.error || ""),
-        phase === "completed" && ok ? "ok" : (ok ? "" : "err")
+        "Sandbox",
+        data.message || "Isolated Python verification",
+        data.duration_ms ? `${Math.round(data.duration_ms)} ms` : "",
+        phase === "completed" && ok ? "success" : (ok ? "brand" : "error")
       );
     } else if (type === "error") {
-      appendTimelineRow("error", data.message || "Unknown error", "", "err");
+      appendTimelineRow("Error", data.message || "Unknown error", "", "error");
     }
   }
 
@@ -1154,7 +1370,7 @@
       finalized = true;
       closeActiveStream();
       $("btn-run-brief").disabled = false;
-      $("btn-run-brief").textContent = "Run Quant Brief";
+      $("btn-run-brief").textContent = "Run quant brief";
       if (briefObj) {
         renderBriefDetail(briefObj);
       }
@@ -1175,7 +1391,7 @@
       if (type === "status" || type === "pack_call" || type === "sandbox" || type === "error") {
         renderSseTimelineEvent(type, data);
         if (type === "error") {
-          showAlert("Quant Brief Error", data.message || "Failed to generate brief");
+          showAlert("Quant brief error", data.message || "Failed to generate brief");
         }
       } else if (type === "chart" && data.svg) {
         $("brief-chart-wrap").hidden = false;
@@ -1198,11 +1414,10 @@
       if (es.readyState === EventSource.CLOSED && finalized) {
         closeActiveStream();
         $("btn-run-brief").disabled = false;
-        $("btn-run-brief").textContent = "Run Quant Brief";
+        $("btn-run-brief").textContent = "Run quant brief";
       }
     };
 
-    // Lightweight polling fallback guarantees live brief completion behind SSE-buffering proxies.
     state.pollTimer = setInterval(async () => {
       if (finalized) return;
       try {
@@ -1213,13 +1428,11 @@
         }
         if (brief.status === "completed" || brief.status === "failed") {
           if (brief.status === "failed" && brief.error) {
-            showAlert("Quant Brief Error", brief.error);
+            showAlert("Quant brief error", brief.error);
           }
           finalizeBrief(brief);
         }
-      } catch (_) {
-        // ignore transient poll failures while SSE is active
-      }
+      } catch (_) {}
     }, 1200);
   }
 
@@ -1241,20 +1454,17 @@
   }
 
   async function loadHealth() {
+    const pill = $("mode-pill");
     try {
       const h = await apiJson("./healthz", { method: "GET" });
-      const pill = $("mode-pill");
       if (h.mode === "demo") {
-        pill.textContent = "DEMO MODE";
-        pill.className = "status-pill status-pill--warn";
+        setPillContent(pill, { text: "Demo", tone: "warning" });
       } else {
-        pill.textContent = "LIVE · KEYLESS";
-        pill.className = "status-pill status-pill--ok";
+        setPillContent(pill, { text: "Live", tone: "success", liveDot: true });
       }
     } catch (err) {
-      $("mode-pill").textContent = "OFFLINE";
-      $("mode-pill").className = "status-pill status-pill--err";
-      showAlert("Health Check Failed", err.message);
+      setPillContent(pill, { text: "Offline", tone: "error", icon: "alert" });
+      showAlert("Service offline", err.message);
     }
   }
 
@@ -1273,6 +1483,8 @@
       await refreshSnapshotHistory();
       if (data.snapshot) {
         renderSnapshot(data.snapshot);
+      } else {
+        await runLiveScan();
       }
     } catch (_) {}
   }
@@ -1282,7 +1494,7 @@
       const snap = await apiJson(`./api/snapshots/${encodeURIComponent(id)}`, { method: "GET" });
       renderSnapshot(snap);
     } catch (err) {
-      showAlert("Snapshot Load Error", err.message);
+      showAlert("Snapshot load error", err.message);
     }
   }
 
@@ -1292,7 +1504,7 @@
     const lbl = $("btn-scan-label");
     btn.disabled = true;
     btn.classList.add("is-loading");
-    lbl.textContent = "Scanning 6 Packs…";
+    lbl.textContent = "Scanning…";
     try {
       const feeBps = Number($("fee-bps-input").value || 150);
       const snap = await apiJson("./api/scan", {
@@ -1302,11 +1514,11 @@
       await refreshSnapshotHistory();
       renderSnapshot(snap);
     } catch (err) {
-      showAlert("Live Scan Failed", err.message);
+      showAlert("Scan failed", err.message);
     } finally {
       btn.disabled = false;
       btn.classList.remove("is-loading");
-      lbl.textContent = "Refresh Live Scan";
+      lbl.textContent = "Refresh scan";
     }
   }
 
@@ -1314,7 +1526,6 @@
     clearAlert();
     const btn = $("btn-search");
     btn.disabled = true;
-    btn.textContent = "Searching…";
     try {
       const feeBps = Number($("fee-bps-input").value || 150);
       const res = await apiJson("./api/search", {
@@ -1323,13 +1534,12 @@
       });
       state.searchOverride = res;
       $("btn-clear-search").hidden = false;
-      $("spreads-meta").textContent = `Search results for "${query}" (${res.divergences.length} matched)`;
-      renderSpreadsView(res);
+      $("desk-meta-text").textContent = `Topic: "${query}" · ${res.divergences.length} matched`;
+      renderSpreadsView(res, { searchQuery: query });
     } catch (err) {
-      showAlert("Cross-Venue Search Failed", err.message);
+      showAlert("Venue search failed", err.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Cross-Venue Search";
     }
   }
 
@@ -1337,23 +1547,18 @@
     clearAlert();
     const btn = $("btn-routine");
     btn.disabled = true;
-    btn.textContent = "Running Routine…";
     try {
       const res = await apiJson("./api/routine/pulse", {
         method: "POST",
         body: JSON.stringify({ fx_base: "USD", market_limit: 20 }),
       });
       const status = res.status || "submitted";
-      showAlert("Routine market-pulse", `Status: ${status}${res.id ? ` (run ${res.id})` : ""}`);
-      $("alert-banner").style.borderColor = "var(--b3-blue)";
-      $("alert-banner").style.background = "var(--accent-soft)";
+      $("inspector-dialog").close();
+      showAlert("Routine market-pulse", `Status: ${status}`, "info");
     } catch (err) {
-      $("alert-banner").style.borderColor = "";
-      $("alert-banner").style.background = "";
-      showAlert("Routine Failed", err.message);
+      showAlert("Routine failed", err.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Run Routine";
     }
   }
 
@@ -1380,7 +1585,7 @@
       const brief = await apiJson(`./api/briefs/${encodeURIComponent(id)}`, { method: "GET" });
       renderBriefDetail(brief);
     } catch (err) {
-      showAlert("Brief Load Failed", err.message);
+      showAlert("Brief load failed", err.message);
     }
   }
 
@@ -1392,11 +1597,10 @@
 
     $("btn-run-brief").disabled = true;
     $("btn-run-brief").textContent = "Streaming…";
-    $("brief-status-pill").textContent = "RUNNING";
-    $("brief-status-pill").className = "status-pill status-pill--blue";
+    setPillContent($("brief-status-pill"), { text: "Running", tone: "brand" });
     $("brief-timeline").replaceChildren();
     $("brief-chart-wrap").hidden = true;
-    renderSafeMarkdown($("brief-markdown"), "Fetching live Action Packs and preparing quantitative verification…");
+    renderSafeMarkdown($("brief-markdown"), "Fetching live feeds and preparing quantitative verification…");
 
     try {
       const created = await apiJson("./api/briefs", {
@@ -1413,10 +1617,9 @@
       connectBriefStream(created.id);
     } catch (err) {
       $("btn-run-brief").disabled = false;
-      $("btn-run-brief").textContent = "Run Quant Brief";
-      $("brief-status-pill").textContent = "ERROR";
-      $("brief-status-pill").className = "status-pill status-pill--err";
-      showAlert("Quant Brief Error", err.message);
+      $("btn-run-brief").textContent = "Run quant brief";
+      setPillContent($("brief-status-pill"), { text: "Failed", tone: "error", icon: "alert" });
+      showAlert("Quant brief error", err.message);
     }
   }
 
@@ -1435,7 +1638,7 @@
   // ---------- Wire Events & Bootstrap ----------
 
   function init() {
-    setupTabs();
+    state.tabsController = setupTabs();
     setupDialogFallback();
     for (const table of document.querySelectorAll("table.data-table")) {
       setupSortableTable(table);
@@ -1443,6 +1646,7 @@
 
     $("btn-theme").addEventListener("click", toggleTheme);
     $("btn-scan").addEventListener("click", runLiveScan);
+    $("btn-retry-funding").addEventListener("click", runLiveScan);
     $("btn-routine").addEventListener("click", triggerRoutine);
     $("btn-alert-close").addEventListener("click", clearAlert);
 
@@ -1454,7 +1658,7 @@
 
     $("btn-export-snapshot").addEventListener("click", () => {
       if (!state.snapshot) {
-        showAlert("Export Unavailable", "Run a live scan before exporting snapshot JSON.");
+        showAlert("Export unavailable", "Run a scan before exporting snapshot JSON.");
         return;
       }
       downloadFile(
@@ -1471,11 +1675,22 @@
       runSearch(q);
     });
 
+    for (const chip of document.querySelectorAll(".topic-chip[data-topic]")) {
+      chip.addEventListener("click", () => {
+        const topic = chip.dataset.topic || "";
+        if (!topic) return;
+        $("search-input").value = topic;
+        runSearch(topic);
+      });
+    }
+
     $("btn-clear-search").addEventListener("click", () => {
       $("search-input").value = "";
       $("btn-clear-search").hidden = true;
-      $("spreads-meta").textContent = "Deterministic title alignment + fee-adjusted edge";
-      if (state.snapshot) renderSpreadsView(state.snapshot);
+      if (state.snapshot) {
+        $("desk-meta-text").textContent = `Updated ${fmtTime(state.snapshot.created_at)}`;
+        renderSpreadsView(state.snapshot);
+      }
     });
 
     $("funding-filter").addEventListener("input", (e) => {
@@ -1486,7 +1701,7 @@
       e.preventDefault();
       const q = $("brief-question").value.trim();
       if (q.length < 3) {
-        showAlert("Question Required", "Enter a quantitative question (at least 3 characters).");
+        showAlert("Question required", "Enter a quantitative question (at least 3 characters).");
         return;
       }
       submitBrief(q);
@@ -1534,7 +1749,6 @@
       );
     });
 
-    // Global keyboard shortcuts (when not typing in inputs)
     document.addEventListener("keydown", (e) => {
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || e.metaKey || e.ctrlKey || e.altKey) return;

@@ -4,9 +4,9 @@
 
 <a href="https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-market-radar">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/deploy-on-b3iq-light.svg">
-    <source media="(prefers-color-scheme: light)" srcset="./assets/deploy-on-b3iq-dark.svg">
-    <img alt="Deploy on B3IQ" src="./assets/deploy-on-b3iq-dark.svg" height="36">
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/deploy-on-b3iq-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/deploy-on-b3iq-light.svg">
+    <img alt="Deploy on B3IQ" src="./assets/deploy-on-b3iq-dark.svg" height="38">
   </picture>
 </a>
 

@@ -37,8 +37,8 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
 class ScanRequest(BaseModel):
-    polymarket_limit: int = Field(default=20, ge=1, le=50)
-    kalshi_limit: int = Field(default=20, ge=1, le=50)
+    polymarket_limit: int = Field(default=30, ge=1, le=50)
+    kalshi_limit: int = Field(default=50, ge=1, le=100)
     morpho_token: str = Field(default=USDC_ETH_ADDRESS)
     morpho_chain_id: int = Field(default=1)
     dex_query: str = Field(default="SOL/USDC", min_length=1, max_length=80)
@@ -220,6 +220,57 @@ def create_app(
 
         poly_markets = normalize_polymarket_markets(raw.get("polymarket_list"))
         kalshi_markets = normalize_kalshi_markets(raw.get("kalshi_list"))
+
+        # Live Kalshi list-markets can be flooded by zero-volume KXMVE sports parlays.
+        # When filtering leaves < 3 active Kalshi contracts, enrich with targeted macro/crypto searches.
+        if not cfg.demo_mode and raw.get("kalshi_list") is not None and len(kalshi_markets) < 3:
+            extra_kalshi_raw: list[Any] = []
+            extra_poly_raw: list[Any] = []
+
+            async def _enrich_kalshi(topic: str) -> None:
+                try:
+                    res = await b3_client.call_action("io.b3os/kalshi/search", {"query": topic, "page_size": 10})
+                    extra_kalshi_raw.append(res.output)
+                except B3IQError:
+                    pass
+
+            async def _enrich_poly(topic: str) -> None:
+                try:
+                    res = await b3_client.call_action("io.b3os/polymarket/search", {"query": topic, "limit": 10})
+                    extra_poly_raw.append(res.output)
+                except B3IQError:
+                    pass
+
+            await asyncio.gather(
+                _enrich_kalshi("Fed"),
+                _enrich_kalshi("Bitcoin"),
+                _enrich_kalshi("Recession"),
+                _enrich_poly("Fed"),
+                _enrich_poly("Bitcoin"),
+            )
+
+            seen_k = {m["ticker"] for m in kalshi_markets}
+            for payload in extra_kalshi_raw:
+                for m in normalize_kalshi_markets(payload):
+                    if m["ticker"] not in seen_k:
+                        seen_k.add(m["ticker"])
+                        kalshi_markets.append(m)
+            kalshi_markets.sort(
+                key=lambda m: (m["volume_24h"], m["volume"], m["open_interest"], m["yes_prob"]),
+                reverse=True,
+            )
+
+            seen_p = {m["id"] for m in poly_markets}
+            for payload in extra_poly_raw:
+                for m in normalize_polymarket_markets(payload):
+                    if m["id"] not in seen_p:
+                        seen_p.add(m["id"])
+                        poly_markets.append(m)
+            poly_markets.sort(
+                key=lambda m: (m["volume_24h"], m["liquidity"], m["volume"]),
+                reverse=True,
+            )
+
         vaults = normalize_morpho_vaults(raw.get("morpho_best_apy"))
         best_morpho_apy = vaults[0]["net_apy_pct"] if vaults else None
         funding_rows = normalize_hyperliquid_funding(
@@ -241,6 +292,7 @@ def create_app(
         top_div = divergences[0] if divergences else None
         top_funding = funding_rows[0] if funding_rows else None
         top_vault = vaults[0] if vaults else None
+        top_poly = poly_markets[0] if poly_markets else None
 
         snapshot = {
             "created_at": utc_now_iso(),
@@ -251,6 +303,9 @@ def create_app(
                 "packs_failed": packs_failed,
                 "polymarket_count": len(poly_markets),
                 "kalshi_count": len(kalshi_markets),
+                "active_markets_count": len(poly_markets) + len(kalshi_markets),
+                "top_polymarket_vol_24h": top_poly["volume_24h"] if top_poly else None,
+                "top_polymarket_title": top_poly["title"] if top_poly else None,
                 "divergence_count": len(divergences),
                 "actionable_divergences": sum(1 for d in divergences if d["net_edge_pp"] > 0),
                 "top_spread_pp": top_div["abs_spread_pp"] if top_div else None,
@@ -426,6 +481,14 @@ def create_app(
     @app.get("/b3iq-ui.css")
     async def b3iq_ui_css() -> FileResponse:
         return FileResponse(STATIC_DIR / "b3iq-ui.css", media_type="text/css; charset=utf-8")
+
+    @app.get("/manrope.woff2")
+    async def manrope_woff2() -> FileResponse:
+        return FileResponse(STATIC_DIR / "manrope.woff2", media_type="font/woff2")
+
+    @app.get("/geist-mono.woff2")
+    async def geist_mono_woff2() -> FileResponse:
+        return FileResponse(STATIC_DIR / "geist-mono.woff2", media_type="font/woff2")
 
     @app.get("/styles.css")
     async def styles_css() -> FileResponse:

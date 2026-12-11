@@ -1,17 +1,35 @@
 /* ============================================================================
-   B3IQ App UI Kit (v3/v4) — Shared Design System for B3IQ Open-Source Agents
-   Directly derived from b3-fun/b3iq frontend-platform tokens:
-     - src/styles/app-colors.css   (Figma "B3IQ - App Design" zinc greys)
-     - src/styles/hp4-tokens.css   (brand #306aff, status scales, elevation)
-     - src/styles/hp4-controls.css (brand & raised buttons, motion curves)
-     - src/components/app-kit/pill.css (tinted 22px status pills)
-     - src/dashboard/components/overview/overview.css (OvCard, OvPanelHead)
+   B3IQ App UI Kit v2 (v3/v4 Figma Dashboard Parity)
+   Faithfully mirrors b3-fun/b3iq frontend-platform:
+     - src/styles/app-colors.css   (Figma "B3IQ - App Design" zinc palette)
+     - src/styles/app-refresh.css  (Manrope App type scale, debossed inputs, tabs)
+     - src/styles/hp4-tokens.css   (Brand/500 #306aff, Brand/600 #0c3eff, status)
+     - src/components/app-kit/pill.css (22px light & dark tinted pills)
+     - src/dashboard/components/overview/overview.css (OvCard, OvPanelHead, data-strip)
    ============================================================================ */
 
-@import url("https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap");
+/* Self-hosted Manrope (omitting '<' and '>' U+003C/U+003E just like B3IQ's "Manrope App") */
+@font-face {
+  font-family: "Manrope App";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("./manrope.woff2") format("woff2-variations");
+  unicode-range: U+0000-003B, U+003D, U+003F-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 700;
+  src: url("./geist-mono.woff2") format("woff2-variations");
+}
 
 :root {
-  /* Zinc greys — App Design file */
+  color-scheme: light;
+
+  /* ── Figma App Design Zinc Scale (never invent extra greys) ─────────────── */
   --app-gray-50: #fafafa;
   --app-gray-100: #f4f4f5;
   --app-gray-150: #ececee;
@@ -23,35 +41,39 @@
   --app-gray-800: #27272a;
   --app-gray-850: #202023;
 
+  /* ── Semantic Surfaces & Three Text Tones Only ──────────────────────────── */
   --app-pbg: #ffffff;
   --app-sbg: var(--app-gray-50);
   --app-tbg: var(--app-gray-100);
   --app-tbg-hover: var(--app-gray-150);
-  --app-alpha-gray: rgb(10 10 10 / 0.07);
-  --app-hover: rgb(9 9 11 / 0.035);
+  --app-alpha-gray: rgb(10 10 10 / 0.055);
+  --app-hover: rgb(63 63 70 / 0.035);
+  --app-selected: rgb(63 63 70 / 0.05);
+  --app-nav-selected: rgb(63 63 70 / 0.10);
   --app-pborder: rgb(12 10 9 / 0.12);
   --app-sborder: rgb(12 10 9 / 0.07);
   --app-ptext: var(--app-gray-700);
   --app-stext: var(--app-gray-500);
   --app-ttext: var(--app-gray-400);
   --app-alpha-black-05: rgb(9 9 11 / 0.05);
-  --app-alpha-black-10: rgb(9 9 11 / 0.1);
-  --app-raised-bg: #ffffff;
+  --app-alpha-black-10: rgb(9 9 11 / 0.10);
+  --app-raised-bg: var(--app-pbg);
   --app-raised: 0 0 0 1px var(--app-sborder), 0 1px 2px rgb(32 32 35 / 0.08);
   --app-track: var(--app-alpha-black-05);
 
-  /* hp4 v4 tokens */
+  /* ── v3 App Overrides (aligned to app-refresh.css: ink IS #3f3f46 pText) ─ */
   --hp4-bg: var(--app-tbg);
-  --hp4-surface: var(--app-pbg);
-  --hp4-surface-2: var(--app-sbg);
-  --hp4-surface-3: var(--app-gray-150);
-  --hp4-ink: #111114;
-  --hp4-ink-2: #5f5f67;
-  --hp4-ink-3: #8a8a92;
-  --hp4-line: #e6e6e9;
-  --hp4-line-strong: #d4d4d9;
+  --hp4-surface: var(--app-sbg);
+  --hp4-surface-2: var(--app-tbg-hover);
+  --hp4-surface-3: var(--app-gray-200);
+  --hp4-ink: var(--app-ptext);
+  --hp4-ink-2: var(--app-stext);
+  --hp4-ink-3: var(--app-stext);
+  --hp4-line: var(--app-gray-200);
+  --hp4-line-strong: var(--app-gray-300);
+  --hp4-data-mass: rgb(63 63 70 / 0.80);
 
-  /* Brand scale */
+  /* ── Brand Scale (Brand/500 signal, Brand/600 primary button fill) ──────── */
   --hp4-brand-50: #e8f3ff;
   --hp4-brand-100: #d5ebff;
   --hp4-brand-200: #b3d6ff;
@@ -61,13 +83,13 @@
   --hp4-brand-600: #0c3eff;
   --hp4-brand-700: #0030ff;
   --hp4-brand-800: #052ecd;
-  --hp4-accent: #306aff;
-  --hp4-accent-strong: #0c3eff;
-  --hp4-accent-soft: #e8f3ff;
+  --hp4-accent: var(--hp4-brand-500);
+  --hp4-accent-strong: var(--hp4-brand-600);
+  --hp4-accent-soft: var(--hp4-brand-50);
   --hp4-accent-ink: #ffffff;
-  --hp4-accent-text: #0c3eff;
+  --hp4-accent-text: var(--hp4-brand-600);
 
-  /* Status scales */
+  /* ── Status Scales (accessible contrast in light & dark) ────────────────── */
   --hp4-green-300: #6ceca3;
   --hp4-live: #00c85a;
   --hp4-live-soft: rgb(137 242 182 / 0.28);
@@ -76,33 +98,41 @@
 
   --hp4-yellow-300: #ffd666;
   --hp4-warm: #ffb800;
-  --hp4-warm-soft: rgb(255 222 128 / 0.3);
+  --hp4-warm-soft: rgb(255 222 128 / 0.30);
   --hp4-warm-line: var(--hp4-yellow-300);
   --hp4-warm-text: #805400;
 
   --hp4-red-300: #ff9aa6;
   --hp4-red-500: #ff354c;
+  --hp4-red-600: #e51f3c;
   --hp4-danger: #bd1530;
-  --hp4-danger-soft: rgb(255 177 186 / 0.3);
+  --hp4-danger-soft: rgb(255 177 186 / 0.30);
   --hp4-danger-line: var(--hp4-red-300);
 
-  /* Elevations (outside 1px ring + layered warm-black drop) */
+  /* ── Elevations (outside 1px ring + layered soft drops) ─────────────────── */
   --hp4-elevation-xs: 0 1px 2px rgb(12 10 9 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.15);
   --hp4-elevation-sm: 0 8px 4px -3px rgb(12 10 9 / 0.01), 0 4px 4px -2px rgb(12 10 9 / 0.02), 0 2px 2px -1px rgb(12 10 9 / 0.04), 0 1px 2px -0.5px rgb(12 10 9 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.15);
   --hp4-elevation-lg: 0 19px 8px -3px rgb(12 10 9 / 0.01), 0 11px 6px -2px rgb(12 10 9 / 0.02), 0 5px 5px -1px rgb(12 10 9 / 0.03), 0 1px 3px rgb(12 10 9 / 0.04);
   --ov-card: var(--app-pbg);
   --ov-panel: var(--app-sbg);
+  --ov-inset: var(--app-sbg);
+  --ov-well: var(--app-tbg-hover);
   --ov-card-shadow: 0 0 0 1px var(--app-sborder), var(--hp4-elevation-sm);
   --ov-panel-ring: 0 0 0 1px var(--app-sborder);
 
-  /* Typography & motion */
-  --b3-font-sans: "Manrope", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* ── Typography & Motion ────────────────────────────────────────────────── */
+  --b3-font-sans: "Manrope App", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --b3-font-mono: "Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
-  --hp4-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --app-title: 26px;
+  --app-title-track: -0.028em;
+  --app-heading: 16px;
+  --app-kpi: 28px;
+  --app-control-radius: 8px;
+  --hp4-ease: cubic-bezier(0.23, 1, 0.32, 1);
   --hp4-duration-press: 120ms;
-  --hp4-duration-hover: 180ms;
+  --hp4-duration-hover: 160ms;
 
-  /* Universal compatibility aliases for app stylesheets */
+  /* ── Compatibility Aliases for Existing App Stylesheets ─────────────────── */
   --font-sans: var(--b3-font-sans);
   --font-display: var(--b3-font-sans);
   --font-mono: var(--b3-font-mono);
@@ -118,34 +148,34 @@
   --bg-subtle: var(--app-sbg);
   --bg-muted: var(--app-tbg-hover);
   --bg-inset: var(--app-sbg);
-  --bg-input: rgb(9 9 11 / 0.035);
+  --bg-input: var(--app-alpha-gray);
   --surface: var(--app-pbg);
   --surface-2: var(--app-sbg);
   --surface-subtle: var(--app-sbg);
   --surface-raised: var(--app-pbg);
   --surface-sunken: var(--app-tbg-hover);
-  --ink: var(--hp4-ink);
-  --ink-primary: var(--hp4-ink);
+  --ink: var(--app-ptext);
+  --ink-primary: var(--app-ptext);
   --ink-secondary: var(--app-ptext);
   --ink-muted: var(--app-stext);
   --ink-faint: var(--app-ttext);
-  --text: var(--hp4-ink);
-  --text-primary: var(--hp4-ink);
-  --text-secondary: var(--app-ptext);
+  --text: var(--app-ptext);
+  --text-primary: var(--app-ptext);
+  --text-secondary: var(--app-stext);
   --text-muted: var(--app-stext);
   --text-subtle: var(--app-stext);
   --text-faint: var(--app-ttext);
-  --border: var(--hp4-line);
+  --border: var(--app-gray-200);
   --border-subtle: var(--app-sborder);
   --border-strong: var(--app-pborder);
-  --line: var(--hp4-line);
-  --accent: var(--hp4-accent);
-  --accent-hover: var(--hp4-accent-strong);
+  --line: var(--app-gray-200);
+  --accent: var(--hp4-brand-600);
+  --accent-hover: var(--hp4-brand-500);
   --accent-soft: var(--hp4-accent-soft);
-  --b3-blue: var(--hp4-accent);
-  --b3-blue-hover: var(--hp4-accent-strong);
+  --b3-blue: var(--hp4-brand-600);
+  --b3-blue-hover: var(--hp4-brand-500);
   --b3-blue-soft: var(--hp4-accent-soft);
-  --b3-navy: #111114;
+  --b3-navy: var(--app-ptext);
   --success: var(--hp4-live-text);
   --status-pass: var(--hp4-live-text);
   --status-warn: var(--hp4-warm-text);
@@ -157,17 +187,17 @@
   --radius-outer: 12px;
   --radius-card: 12px;
   --radius-inner: 8px;
-
-  color-scheme: light;
 }
 
-/* Official B3IQ Dark Zinc Theme (matches app-colors.css dark tokens) */
+/* ── Official B3IQ Dark Zinc Theme (matches app-refresh.css dark tokens) ──── */
 :root[data-theme="dark"],
 [data-theme="dark"] {
-  --app-gray-50: #141518;
-  --app-gray-100: #1b1c20;
+  color-scheme: dark;
+
+  --app-gray-50: #1b1c20;
+  --app-gray-100: #0b0c0e;
   --app-gray-150: #1f2024;
-  --app-gray-200: #232428;
+  --app-gray-200: #26272b;
   --app-gray-300: #34353a;
   --app-gray-400: #86878d;
   --app-gray-500: #a2a6ae;
@@ -177,51 +207,60 @@
 
   --app-pbg: #232428;
   --app-sbg: #1b1c20;
-  --app-tbg: #141518;
+  --app-tbg: #0b0c0e;
   --app-tbg-hover: #1f2024;
-  --app-alpha-gray: rgb(255 255 255 / 0.07);
-  --app-hover: rgb(255 255 255 / 0.05);
+  --app-alpha-gray: rgb(255 255 255 / 0.06);
+  --app-hover: rgb(238 238 240 / 0.05);
+  --app-selected: rgb(238 238 240 / 0.08);
+  --app-nav-selected: rgb(238 238 240 / 0.11);
   --app-pborder: rgb(255 255 255 / 0.12);
   --app-sborder: rgb(255 255 255 / 0.08);
   --app-ptext: #eeeef0;
   --app-stext: #a2a6ae;
   --app-ttext: #86878d;
+  --app-alpha-black-05: rgb(255 255 255 / 0.06);
+  --app-alpha-black-10: rgb(0 0 0 / 0.35);
   --app-raised-bg: #232428;
   --app-raised: 0 0 0 1px #34353a, inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.45);
   --app-track: rgb(255 255 255 / 0.05);
 
-  --hp4-bg: #141518;
-  --hp4-surface: #232428;
+  --hp4-bg: #0b0c0e;
+  --hp4-surface: #141518;
   --hp4-surface-2: #1b1c20;
-  --hp4-surface-3: #2a2b30;
-  --hp4-ink: #f4f4f6;
+  --hp4-surface-3: #232428;
+  --hp4-ink: #eeeef0;
   --hp4-ink-2: #a2a6ae;
   --hp4-ink-3: #86878d;
-  --hp4-line: rgb(255 255 255 / 0.09);
-  --hp4-line-strong: rgb(255 255 255 / 0.16);
-  --hp4-accent: #4c82ff;
-  --hp4-accent-strong: #306aff;
-  --hp4-accent-soft: rgb(48 106 255 / 0.18);
-  --hp4-accent-text: #86baff;
+  --hp4-line: #26272b;
+  --hp4-line-strong: #34353a;
+  --hp4-data-mass: rgb(212 212 216 / 0.80);
+
+  --hp4-accent: #306aff;
+  --hp4-accent-strong: #0c3eff;
+  --hp4-accent-soft: rgb(48 106 255 / 0.16);
+  --hp4-accent-text: #5693ff;
   --hp4-live-text: #4ade80;
   --hp4-live-soft: rgb(0 200 90 / 0.16);
   --hp4-live-line: rgb(0 200 90 / 0.35);
   --hp4-warm-text: #fcd34d;
   --hp4-warm-soft: rgb(255 184 0 / 0.16);
   --hp4-warm-line: rgb(255 184 0 / 0.35);
-  --hp4-danger: #ff687b;
+  --hp4-danger: #ff5c6e;
   --hp4-danger-soft: rgb(255 53 76 / 0.16);
   --hp4-danger-line: rgb(255 53 76 / 0.35);
 
   --ov-card: #232428;
   --ov-panel: #1b1c20;
-  --ov-card-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.4);
-  --bg-input: rgb(255 255 255 / 0.045);
-
-  color-scheme: dark;
+  --ov-inset: rgb(238 238 240 / 0.025);
+  --ov-well: rgb(238 238 240 / 0.04);
+  --ov-card-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.45);
+  --ov-panel-ring: 0 0 0 1px rgb(255 255 255 / 0.07);
+  --bg-input: rgb(255 255 255 / 0.05);
+  --hp4-elevation-xs: 0 1px 2px rgb(0 0 0 / 0.40), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  --hp4-elevation-sm: 0 1px 2px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.04);
 }
 
-/* Global safety & typography baseline */
+/* ── Global Typography, Reset & Motion Safety ─────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
@@ -229,28 +268,119 @@ html, body {
   margin: 0;
   padding: 0;
   background: var(--app-tbg);
-  color: var(--hp4-ink);
+  color: var(--app-ptext);
   font-family: var(--b3-font-sans);
   font-size: 14px;
   line-height: 1.48;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-code, pre, kbd, .mono, .tabular-nums {
+h1, h2, h3, h4, .b3-title, .b3-heading {
+  font-family: var(--b3-font-sans);
+  color: var(--app-ptext);
+  text-wrap: balance;
+}
+p, .b3-lead, .b3-body {
+  text-wrap: pretty;
+}
+
+/* CRITICAL: .tabular-nums keeps Manrope; ONLY code/mono uses Geist Mono */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+code, pre, kbd, .mono {
   font-family: var(--b3-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-/* Shared B3IQ v3/v4 Primitives (OvCard, OvPanelHead, Buttons, Pills, Inputs) */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--app-ptext);
+}
+
+/* ── B3IQ v3 Typography Helpers ───────────────────────────────────────────── */
+.b3-title {
+  margin: 0;
+  font-size: var(--app-title);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: var(--app-title-track);
+  color: var(--app-ptext);
+}
+.b3-heading {
+  margin: 0;
+  font-size: var(--app-heading);
+  font-weight: 700;
+  line-height: 22px;
+  letter-spacing: -0.018em;
+  color: var(--app-ptext);
+}
+.b3-label {
+  font-family: var(--b3-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--app-stext);
+}
+.b3-group-label {
+  font-family: var(--b3-font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  color: var(--app-ttext);
+}
+.b3-kpi {
+  margin: 0;
+  font-family: var(--b3-font-sans);
+  font-size: var(--app-kpi);
+  font-weight: 600;
+  line-height: 34px;
+  letter-spacing: -0.035em;
+  color: var(--app-ptext);
+  font-variant-numeric: proportional-nums;
+}
+.b3-footnote {
+  margin: 8px 2px 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--app-stext);
+}
+
+/* ── B3IQ v3 Surfaces: OvCard, OvPanelHead, Unified Figure Strip, OvWell ──── */
 .b3-card {
+  position: relative;
+  min-width: 0;
   background: var(--ov-card);
   border-radius: 12px;
   border: 0;
   box-shadow: var(--ov-card-shadow);
 }
+.b3-card[data-kind="tile"] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+.b3-card[data-kind="box"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 4px;
+}
+.b3-card-body {
+  padding: 12px 14px 14px;
+}
 
-.b3-card-head {
+/* OvPanelHead: #fafafa recessed head strip with concentric radius (12 - 4 = 8) */
+.b3-card-head,
+.b3-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -258,9 +388,96 @@ code, pre, kbd, .mono, .tabular-nums {
   padding: 12px 14px;
   background: var(--ov-panel);
   border-radius: 8px;
+  border: 0;
   box-shadow: var(--ov-panel-ring);
 }
+.b3-icon-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--app-gray-200);
+  color: var(--app-ptext);
+  flex-shrink: 0;
+}
 
+/* Unified Figure Strip (exact .ov-tiles[data-strip]: ONE white card + 1px hairline dividers) */
+.b3-strip {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 1px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--app-sborder);
+  box-shadow: var(--ov-card-shadow);
+}
+.b3-strip > * {
+  background: var(--ov-card);
+  padding: 15px 18px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  min-width: 0;
+}
+
+/* Dashed Empty / Error Well (OvWell) */
+.b3-well {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 20px;
+  text-align: center;
+  border-radius: 12px;
+  background: var(--ov-well);
+  border: 1px dashed var(--app-pborder);
+  color: var(--app-stext);
+}
+.b3-card .b3-well {
+  background: var(--ov-inset);
+  border-radius: 8px;
+}
+
+/* ── Seamless Sidebar & Flat 10% Ink Nav Selection (palette.md:124) ───────── */
+.b3-nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-stext);
+  font-family: var(--b3-font-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--hp4-duration-hover) ease, color var(--hp4-duration-hover) ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .b3-nav-item:hover {
+    background: var(--app-hover);
+    color: var(--app-ptext);
+  }
+}
+.b3-nav-item.active,
+.b3-nav-item[aria-current="page"],
+.b3-nav-item[aria-selected="true"] {
+  background: var(--app-nav-selected);
+  color: var(--app-ptext);
+  font-weight: 600;
+  border: 0;
+  box-shadow: none;
+}
+
+/* ── Buttons (B3IQ v3 surface rules: Brand/600 primary, Raised white secondary) */
 .b3-btn {
   display: inline-flex;
   align-items: center;
@@ -269,72 +486,195 @@ code, pre, kbd, .mono, .tabular-nums {
   min-height: 36px;
   padding: 0 14px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--app-control-radius);
   font-family: var(--b3-font-sans);
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.01em;
   white-space: nowrap;
   cursor: pointer;
   text-decoration: none;
-  transition: transform var(--hp4-duration-press) var(--hp4-ease),
-              background-color var(--hp4-duration-hover) ease,
-              box-shadow var(--hp4-duration-hover) ease,
-              color var(--hp4-duration-hover) ease;
+  transition:
+    transform var(--hp4-duration-press) var(--hp4-ease),
+    background-color var(--hp4-duration-hover) ease,
+    box-shadow var(--hp4-duration-hover) ease,
+    color var(--hp4-duration-hover) ease;
 }
-.b3-btn:active:not(:disabled) { transform: scale(0.98); }
-.b3-btn:disabled { opacity: 0.48; cursor: not-allowed; }
+.b3-btn > svg { width: 14px; height: 14px; flex-shrink: 0; }
+.b3-btn:active:not(:disabled) { transform: scale(0.97); }
+.b3-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .b3-btn:focus-visible { outline: 2px solid var(--hp4-accent); outline-offset: 2px; }
 
-.b3-btn-brand {
-  background: var(--hp4-accent);
-  color: #ffffff;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 1px 2px rgb(47 67 255 / 0.22);
-}
-.b3-btn-brand:hover:not(:disabled) { background: var(--hp4-accent-strong); }
+.b3-btn[data-size="xs"] { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+.b3-btn[data-size="sm"] { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.b3-btn[data-icon] { padding: 0; min-width: 36px; }
+.b3-btn[data-icon][data-size="sm"] { min-width: 32px; }
 
+/* Primary: Brand/600 #0c3eff at rest, lifts to Brand/500 #306aff on hover */
+.b3-btn-brand {
+  background: var(--hp4-brand-600);
+  color: #ffffff;
+  box-shadow: var(--hp4-elevation-xs), inset 0 1px 0 rgb(255 255 255 / 0.18);
+}
+@media (hover: hover) and (pointer: fine) {
+  .b3-btn-brand:hover:not(:disabled) { background: var(--hp4-brand-500); }
+}
+
+/* Secondary: white raised with outside hairline ring + elevation-xs */
 .b3-btn-raised {
   background: var(--app-raised-bg);
-  color: var(--hp4-ink);
-  box-shadow: 0 0 0 1px var(--app-sborder), var(--hp4-elevation-sm);
+  color: var(--app-ptext);
+  box-shadow: 0 0 0 1px var(--app-sborder), var(--hp4-elevation-xs);
 }
-.b3-btn-raised:hover:not(:disabled) { background: var(--app-sbg); }
+@media (hover: hover) and (pointer: fine) {
+  .b3-btn-raised:hover:not(:disabled) { background: var(--app-sbg); }
+}
 
+/* Quiet chip button (5% alpha, for modal cancel / secondary chips) */
+.b3-btn-quiet {
+  background: var(--app-alpha-black-05);
+  color: var(--app-ptext);
+  box-shadow: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .b3-btn-quiet:hover:not(:disabled) { background: var(--app-alpha-black-10); }
+}
+
+.b3-btn-ghost {
+  background: transparent;
+  color: var(--app-stext);
+  box-shadow: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .b3-btn-ghost:hover:not(:disabled) {
+    background: var(--app-hover);
+    color: var(--app-ptext);
+  }
+}
+
+.b3-btn-danger-quiet {
+  background: var(--app-alpha-black-05);
+  color: var(--hp4-danger);
+}
+@media (hover: hover) and (pointer: fine) {
+  .b3-btn-danger-quiet:hover:not(:disabled) { background: var(--hp4-danger-soft); }
+}
+
+/* ── Segmented Controls & Tabs (.app-tabnav-list parity) ──────────────────── */
+.b3-seg,
+.b3-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--app-track);
+}
+.b3-seg > button,
+.b3-tabs > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-stext);
+  font-family: var(--b3-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--hp4-duration-hover) ease, color var(--hp4-duration-hover) ease, box-shadow var(--hp4-duration-hover) ease;
+}
+.b3-seg > button.active,
+.b3-seg > button[aria-selected="true"],
+.b3-seg > button[aria-pressed="true"],
+.b3-tabs > button.active,
+.b3-tabs > button[aria-selected="true"] {
+  background: var(--app-raised-bg);
+  color: var(--app-ptext);
+  font-weight: 600;
+  box-shadow: var(--app-raised);
+}
+@media (forced-colors: active) {
+  .b3-tabs > button[aria-selected="true"] {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* ── 22px Status Pills (Light & Dark parity — dot ONLY for live connections) ─ */
 .b3-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   height: 22px;
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: 5px;
+  font-family: var(--b3-font-sans);
   font-size: 12px;
   font-weight: 500;
   line-height: 18px;
   white-space: nowrap;
+  width: fit-content;
   color: var(--app-stext);
-  background: linear-gradient(180deg, rgb(228 228 231 / 0.3), rgb(212 212 216 / 0.3)), var(--app-pbg);
-  box-shadow: inset 0 0 0 1px var(--app-pborder), inset 0 2px 0 rgb(255 255 255 / 0.15), inset 0 -1px 0 rgb(9 9 11 / 0.05);
+  background: linear-gradient(180deg, rgb(228 228 231 / 0.30), rgb(212 212 216 / 0.30)), var(--app-pbg);
+  box-shadow: inset 0 0 0 1px var(--app-pborder), inset 0 1px 0 rgb(255 255 255 / 0.15);
+}
+.b3-pill > svg { width: 12px; height: 12px; flex-shrink: 0; }
+.b3-pill[data-tone="quiet"] {
+  background: var(--app-sbg);
+  box-shadow: inset 0 0 0 1px var(--app-sborder);
 }
 .b3-pill[data-tone="brand"] {
   color: var(--hp4-accent-text);
-  background: linear-gradient(180deg, rgb(179 214 255 / 0.3), rgb(134 186 255 / 0.3)), var(--app-pbg);
+  background: linear-gradient(180deg, rgb(179 214 255 / 0.28), rgb(134 186 255 / 0.28)), var(--app-pbg);
   box-shadow: inset 0 0 0 1px var(--hp4-brand-300);
 }
 .b3-pill[data-tone="success"] {
   color: var(--hp4-live-text);
-  background: linear-gradient(180deg, rgb(166 247 200 / 0.3), rgb(108 236 163 / 0.3)), var(--app-pbg);
+  background: linear-gradient(180deg, rgb(166 247 200 / 0.28), rgb(108 236 163 / 0.28)), var(--app-pbg);
   box-shadow: inset 0 0 0 1px var(--hp4-live-line);
 }
 .b3-pill[data-tone="warning"] {
   color: var(--hp4-warm-text);
-  background: linear-gradient(180deg, rgb(255 229 153 / 0.3), rgb(255 214 102 / 0.3)), var(--app-pbg);
+  background: linear-gradient(180deg, rgb(255 229 153 / 0.30), rgb(255 214 102 / 0.30)), var(--app-pbg);
   box-shadow: inset 0 0 0 1px var(--hp4-warm-line);
 }
 .b3-pill[data-tone="error"] {
   color: var(--hp4-danger);
-  background: linear-gradient(180deg, rgb(255 199 206 / 0.3), rgb(255 154 166 / 0.3)), var(--app-pbg);
+  background: linear-gradient(180deg, rgb(255 199 206 / 0.28), rgb(255 154 166 / 0.28)), var(--app-pbg);
   box-shadow: inset 0 0 0 1px var(--hp4-danger-line);
 }
+
+:root[data-theme="dark"] .b3-pill,
+[data-theme="dark"] .b3-pill {
+  background: #202023;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+:root[data-theme="dark"] .b3-pill[data-tone="brand"],
+[data-theme="dark"] .b3-pill[data-tone="brand"] {
+  background: rgb(48 106 255 / 0.18);
+  box-shadow: inset 0 0 0 1px rgb(86 147 255 / 0.35);
+}
+:root[data-theme="dark"] .b3-pill[data-tone="success"],
+[data-theme="dark"] .b3-pill[data-tone="success"] {
+  background: var(--hp4-live-soft);
+  box-shadow: inset 0 0 0 1px var(--hp4-live-line);
+}
+:root[data-theme="dark"] .b3-pill[data-tone="warning"],
+[data-theme="dark"] .b3-pill[data-tone="warning"] {
+  background: var(--hp4-warm-soft);
+  box-shadow: inset 0 0 0 1px var(--hp4-warm-line);
+}
+:root[data-theme="dark"] .b3-pill[data-tone="error"],
+[data-theme="dark"] .b3-pill[data-tone="error"] {
+  background: var(--hp4-danger-soft);
+  box-shadow: inset 0 0 0 1px var(--hp4-danger-line);
+}
+
 .b3-live-dot {
   width: 7px;
   height: 7px;
@@ -344,26 +684,81 @@ code, pre, kbd, .mono, .tabular-nums {
   flex-shrink: 0;
 }
 
-/* Sunken input well (exact B3IQ v3/v4 dashboard input) */
+/* ── Debossed Sunken Input Well (Figma shadow-debossed) ───────────────────── */
 .b3-input, input[type="text"], input[type="url"], input[type="search"], textarea, select {
   font-family: var(--b3-font-sans);
 }
 .b3-sunken {
-  background: var(--bg-input);
-  border: 1px solid var(--app-sborder);
-  box-shadow: inset 0 1px 2px rgb(9 9 11 / 0.045);
-  border-radius: 8px;
-  color: var(--hp4-ink);
-  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  background: var(--app-alpha-gray);
+  border: 0;
+  box-shadow:
+    inset 0 1px 0 var(--app-alpha-black-10),
+    0 1px 0 rgb(255 255 255 / 0.85),
+    0 0 0 1px var(--app-sborder);
+  border-radius: var(--app-control-radius);
+  color: var(--app-ptext);
+  transition: box-shadow 160ms ease, background-color 160ms ease;
+}
+:root[data-theme="dark"] .b3-sunken,
+[data-theme="dark"] .b3-sunken {
+  box-shadow:
+    inset 0 1px 0 rgb(0 0 0 / 0.45),
+    0 0 0 1px rgb(255 255 255 / 0.09);
 }
 .b3-sunken:focus {
   outline: none;
-  background: var(--app-pbg);
-  border-color: var(--hp4-accent);
-  box-shadow: 0 0 0 3px rgb(48 106 255 / 0.16);
+  box-shadow:
+    inset 0 1px 0 var(--app-alpha-black-10),
+    0 0 0 1px var(--hp4-accent),
+    0 0 0 3px rgb(48 106 255 / 0.16);
 }
 
-/* Shared B3IQ Brand Mark lockup */
+/* ── B3IQ v3 Alerts Rows & Tables (hairlines between only, none under last) ── */
+.b3-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.b3-rows > li + li {
+  border-top: 1px solid var(--app-sborder);
+}
+.b3-rows > li:last-child {
+  padding-bottom: 0;
+}
+.b3-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.b3-table thead th {
+  font-family: var(--b3-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-stext);
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--app-sborder);
+  text-align: left;
+}
+.b3-table tbody td {
+  padding: 10px;
+  border-bottom: 1px solid var(--app-sborder);
+  color: var(--app-ptext);
+}
+.b3-table tbody tr:last-child > :is(th, td) {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .b3-table tbody tr:hover td {
+    background: var(--app-hover);
+  }
+}
+
+/* ── Shared Official B3 Brand Mark ────────────────────────────────────────── */
 .b3-brand-mark {
   display: inline-flex;
   align-items: center;
@@ -371,8 +766,15 @@ code, pre, kbd, .mono, .tabular-nums {
   width: 28px;
   height: 28px;
   border-radius: 7px;
-  background: var(--hp4-accent);
+  background: var(--hp4-brand-600);
   color: #ffffff;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 1px 2px rgb(47 67 255 / 0.24);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 1px 2px rgb(12 62 255 / 0.25);
   flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

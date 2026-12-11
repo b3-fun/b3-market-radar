@@ -53,6 +53,8 @@ PHRASE_REPLACEMENTS: list[tuple[str, str]] = [
     ("rate cuts", "rate cut"),
     ("rates cut", "rate cut"),
     ("cut rates", "rate cut"),
+    ("no change", "hold"),
+    ("basis points", "bps"),
     ("s&p 500", "spx"),
     ("s&p500", "spx"),
     ("sp 500", "spx"),
@@ -71,9 +73,17 @@ TOKEN_SYNONYMS: dict[str, str] = {
     "powell": "fed",
     "rates": "rate",
     "cuts": "cut",
+    "cutting": "cut",
+    "decrease": "cut",
+    "lower": "cut",
     "hikes": "hike",
     "hiking": "hike",
-    "cutting": "cut",
+    "increase": "hike",
+    "raise": "hike",
+    "unchanged": "hold",
+    "presidential": "election",
+    "president": "election",
+    "tariffs": "tariff",
     "january": "jan",
     "february": "feb",
     "march": "mar",
@@ -90,6 +100,20 @@ TOKEN_SYNONYMS: dict[str, str] = {
     "dollar": "usd",
     "inflation": "cpi",
 }
+
+KALSHI_PARLAY_PREFIXES = (
+    "KXMVE",
+    "KXMULTILEG",
+    "KXMULTIGAME",
+    "KXPARLAY",
+)
+KALSHI_PARLAY_SUBSTRINGS = (
+    "CROSSCATEGORY",
+    "MULTIGAME",
+    "MULTILEG",
+    "PARLAY",
+)
+MULTI_LEG_TITLE_RE = re.compile(r"(?:^|,)\s*(?:yes|no)\s+[^,]+,\s*(?:yes|no)\s+", re.IGNORECASE)
 
 MONTH_TOKENS = {
     "jan",
@@ -394,6 +418,11 @@ def normalize_polymarket_markets(payload: Any) -> list[dict[str, Any]]:
         if yes_prob > 1.0 and yes_prob <= 100.0:
             yes_prob = yes_prob / 100.0
         yes_prob = max(0.0, min(1.0, yes_prob))
+        vol_24h = round(safe_float(item.get("volume_24h")) or 0.0, 2)
+        vol_total = round(safe_float(item.get("volume")) or 0.0, 2)
+        liquidity = round(safe_float(item.get("liquidity")) or 0.0, 2)
+        if yes_prob <= 0.0005 and vol_24h <= 0.0 and liquidity <= 0.0 and vol_total <= 0.0:
+            continue
 
         normalized.append(
             {
@@ -403,9 +432,9 @@ def normalize_polymarket_markets(payload: Any) -> list[dict[str, Any]]:
                 "slug": str(item.get("slug") or item.get("event_slug") or ""),
                 "yes_prob": round(yes_prob, 4),
                 "no_prob": round(1.0 - yes_prob, 4),
-                "volume_24h": round(safe_float(item.get("volume_24h")) or 0.0, 2),
-                "volume": round(safe_float(item.get("volume")) or 0.0, 2),
-                "liquidity": round(safe_float(item.get("liquidity")) or 0.0, 2),
+                "volume_24h": vol_24h,
+                "volume": vol_total,
+                "liquidity": liquidity,
                 "end_date": item.get("end_date"),
                 "url": item.get("url")
                 or (
@@ -418,6 +447,30 @@ def normalize_polymarket_markets(payload: Any) -> list[dict[str, Any]]:
 
     normalized.sort(key=lambda m: (m["volume_24h"], m["liquidity"], m["volume"]), reverse=True)
     return normalized
+
+
+def is_kalshi_parlay_or_spam(
+    *,
+    ticker: str,
+    event_ticker: str = "",
+    title: str = "",
+    yes_prob: float = 0.0,
+    volume: float = 0.0,
+    volume_24h: float = 0.0,
+    open_interest: float = 0.0,
+) -> bool:
+    """Filter out Kalshi multi-leg sports parlays (KXMVE/KXMVECROSSCATEGORY) and zero-activity spam."""
+    tick_up = ticker.upper()
+    ev_up = event_ticker.upper()
+    if any(tick_up.startswith(p) or ev_up.startswith(p) for p in KALSHI_PARLAY_PREFIXES):
+        return True
+    if any(sub in tick_up or sub in ev_up for sub in KALSHI_PARLAY_SUBSTRINGS):
+        return True
+    if title and MULTI_LEG_TITLE_RE.search(title):
+        return True
+    if yes_prob <= 0.0005 and volume <= 0.0 and volume_24h <= 0.0 and open_interest <= 0.0:
+        return True
+    return False
 
 
 def normalize_kalshi_markets(payload: Any) -> list[dict[str, Any]]:
@@ -450,6 +503,7 @@ def normalize_kalshi_markets(payload: Any) -> list[dict[str, Any]]:
     normalized: list[dict[str, Any]] = []
     for item in raw_markets:
         ticker = str(item.get("ticker") or "").strip()
+        event_ticker = str(item.get("event_ticker") or "").strip()
         raw_title = str(item.get("title") or item.get("event_title") or ticker).strip()
         sub = str(item.get("yes_sub_title") or item.get("yes_subtitle") or item.get("subtitle") or "").strip()
         title = raw_title
@@ -485,11 +539,22 @@ def normalize_kalshi_markets(payload: Any) -> list[dict[str, Any]]:
         volume_24h = safe_float(item.get("volume_24h_fp") or item.get("volume_24h")) or 0.0
         open_interest = safe_float(item.get("open_interest_fp") or item.get("open_interest")) or 0.0
 
+        if is_kalshi_parlay_or_spam(
+            ticker=ticker,
+            event_ticker=event_ticker,
+            title=title,
+            yes_prob=yes_prob,
+            volume=volume,
+            volume_24h=volume_24h,
+            open_interest=open_interest,
+        ):
+            continue
+
         normalized.append(
             {
                 "venue": "kalshi",
                 "ticker": ticker or dedupe_key,
-                "event_ticker": item.get("event_ticker"),
+                "event_ticker": event_ticker or None,
                 "title": title,
                 "yes_prob": round(yes_prob, 4),
                 "yes_bid": round(bid, 4) if bid is not None else None,
@@ -502,7 +567,7 @@ def normalize_kalshi_markets(payload: Any) -> list[dict[str, Any]]:
             }
         )
 
-    normalized.sort(key=lambda m: (m["volume_24h"], m["open_interest"], m["volume"]), reverse=True)
+    normalized.sort(key=lambda m: (m["volume_24h"], m["volume"], m["open_interest"], m["yes_prob"]), reverse=True)
     return normalized
 
 
@@ -851,9 +916,9 @@ def build_funding_vs_yield_svg(
         return zero_x + (v / max_abs) * (chart_w / 2.0)
 
     parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" role="img" aria-label="Hyperliquid Annualized Funding APR vs Morpho USDC APY">',
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" role="img" aria-label="Hyperliquid annualized funding APR vs Morpho USDC APY">',
         f'<rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="8" fill="#fafafa" stroke="#e4e4e7"/>',
-        '<text x="16" y="22" fill="#71717a" font-size="10.5" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace" letter-spacing="0.06em">HYPERLIQUID FUNDING APR (%) VS MORPHO USDC BENCHMARK</text>',
+        '<text x="16" y="22" fill="#71717a" font-size="11" font-weight="500" font-family="Manrope App, ui-sans-serif, system-ui, sans-serif">Hyperliquid funding APR (%) vs Morpho USDC benchmark</text>',
         f'<line x1="{zero_x:.1f}" y1="{top_pad - 6}" x2="{zero_x:.1f}" y2="{height - bottom_pad}" stroke="#d4d4d8" stroke-width="1"/>',
     ]
 
@@ -863,7 +928,7 @@ def build_funding_vs_yield_svg(
             f'<line x1="{bx:.1f}" y1="{top_pad - 6}" x2="{bx:.1f}" y2="{height - bottom_pad}" stroke="#006f31" stroke-width="1.5" stroke-dasharray="4 3"/>'
         )
         parts.append(
-            f'<text x="{min(bx + 4, chart_right - 90):.1f}" y="{height - 8}" fill="#006f31" font-size="10" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">MORPHO {morpho_benchmark_apy_pct:.2f}%</text>'
+            f'<text x="{min(bx + 4, chart_right - 90):.1f}" y="{height - 8}" fill="#006f31" font-size="10.5" font-weight="600" font-family="Manrope App, ui-sans-serif, system-ui, sans-serif">Morpho {morpho_benchmark_apy_pct:.2f}%</text>'
         )
 
     for idx, row in enumerate(top):
@@ -872,19 +937,19 @@ def build_funding_vs_yield_svg(
         bar_x = x_for(apr)
         rect_x = min(zero_x, bar_x)
         rect_w = max(2.0, abs(bar_x - zero_x))
-        bar_fill = "#306aff" if apr >= 0 else "#e11d48"
+        bar_fill = "#306aff" if apr >= 0 else "#bd1530"
         parts.append(
-            f'<text x="{label_x}" y="{y + 15}" text-anchor="end" fill="#3f3f46" font-size="11" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">{html_escape(row["coin"])}</text>'
+            f'<text x="{label_x}" y="{y + 15}" text-anchor="end" fill="#3f3f46" font-size="11.5" font-weight="600" font-family="Manrope App, ui-sans-serif, system-ui, sans-serif">{html_escape(row["coin"])}</text>'
         )
         parts.append(
             f'<rect x="{rect_x:.1f}" y="{y + 4}" width="{rect_w:.1f}" height="15" rx="3" fill="{bar_fill}"/>'
         )
         parts.append(
-            f'<text x="{chart_right + 8}" y="{y + 15}" fill="#111114" font-size="11" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">{apr:+.1f}%</text>'
+            f'<text x="{chart_right + 8}" y="{y + 15}" fill="#3f3f46" font-size="11.5" font-weight="600" font-family="Manrope App, ui-sans-serif, system-ui, sans-serif">{apr:+.1f}%</text>'
         )
 
     parts.append(
-        f'<text x="{zero_x:.1f}" y="{height - 8}" text-anchor="middle" fill="#71717a" font-size="10" font-family="ui-monospace, SFMono-Regular, monospace">0%</text>'
+        f'<text x="{zero_x:.1f}" y="{height - 8}" text-anchor="middle" fill="#71717a" font-size="10.5" font-family="Manrope App, ui-sans-serif, system-ui, sans-serif">0%</text>'
     )
     parts.append("</svg>")
     return sanitize_svg("".join(parts))

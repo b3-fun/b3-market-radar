@@ -345,6 +345,16 @@ def test_healthz_and_static_relative_assets_with_no_cache(tmp_path: Path) -> Non
         assert kit_css.status_code == 200
         assert "text/css" in kit_css.headers["content-type"]
 
+        manrope = client.get("/manrope.woff2")
+        assert manrope.status_code == 200
+        assert "font/woff2" in manrope.headers["content-type"]
+        assert len(manrope.content) > 1000
+
+        geist_mono = client.get("/geist-mono.woff2")
+        assert geist_mono.status_code == 200
+        assert "font/woff2" in geist_mono.headers["content-type"]
+        assert len(geist_mono.content) > 1000
+
         css = client.get("/styles.css")
         assert css.status_code == 200
         assert "--b3-blue" in css.text
@@ -541,6 +551,89 @@ def test_explicit_demo_mode_runs_full_pipeline_offline(tmp_path: Path) -> None:
         assert "DEMO_MODE=1" in detail["answer_markdown"]
         assert "<svg" in detail["chart_svg"]
         assert "QUANT_SUMMARY_JSON_START" in detail["quant_stdout"]
+
+
+def test_kalshi_parlay_and_zero_volume_spam_filtered_and_fallback_enriches(tmp_path: Path) -> None:
+    polluted = {
+        "markets": [
+            {
+                "ticker": "KXMVECROSSCATEGORY-S20262MDT5ZDYPFT6GFJ7-NKMUULT2Q",
+                "event_ticker": "KXMVECROSSCATEGORY-S20262MDT5ZD",
+                "title": "yes San Antonio,yes Drake,yes Tennessee St.,yes NC St.",
+                "yes_bid_dollars": "0.0000",
+                "yes_ask_dollars": "0.0000",
+                "volume_fp": "0",
+                "open_interest_fp": "0",
+            },
+            {
+                "ticker": "KXMVE-PARLAY-001",
+                "title": "Multi-leg sports parlay",
+                "yes_bid_dollars": "0.15",
+                "yes_ask_dollars": "0.17",
+                "volume_fp": "1200",
+                "open_interest_fp": "500",
+            },
+            {
+                "ticker": "KXZERO-DEAD-01",
+                "title": "Zero price dead contract",
+                "yes_bid_dollars": "0.0",
+                "yes_ask_dollars": "0.0",
+                "volume_fp": "0",
+                "open_interest_fp": "0",
+            },
+            {
+                "ticker": "KXFED-26JUN-CUT",
+                "event_ticker": "KXFED-26JUN",
+                "title": "Fed interest rate cut at June FOMC meeting",
+                "yes_bid_dollars": "0.61",
+                "yes_ask_dollars": "0.63",
+                "volume_fp": "482500",
+                "open_interest_fp": "298000",
+            },
+        ]
+    }
+    cleaned = normalize_kalshi_markets(polluted)
+    assert len(cleaned) == 1
+    assert cleaned[0]["ticker"] == "KXFED-26JUN-CUT"
+
+    # When live kalshi/list-markets returns ONLY parlays, /api/scan automatically enriches via kalshi/search.
+    clean_demo_kalshi = build_demo_pack_responses()["kalshi_list"]["markets"]
+    router = MockB3IQRouter()
+    orig_handle = router._handle_action
+
+    def _parlay_list_handler(body: Any) -> httpx.Response:
+        ref = str((body or {}).get("ref") or "")
+        if ref.startswith("io.b3os/kalshi/list-markets"):
+            return httpx.Response(
+                200,
+                json={
+                    "object": "action_result",
+                    "ref": normalize_action_ref(ref),
+                    "output": {"markets": polluted["markets"][:3]},
+                    "upstream_status": 200,
+                },
+            )
+        if ref.startswith("io.b3os/kalshi/search"):
+            return httpx.Response(
+                200,
+                json={
+                    "object": "action_result",
+                    "ref": normalize_action_ref(ref),
+                    "output": {"results": [{"series_ticker": "KXFED", "event_title": "Fed June Decision", "markets": clean_demo_kalshi[:2]}]},
+                    "upstream_status": 200,
+                },
+            )
+        return orig_handle(body)
+
+    router._handle_action = _parlay_list_handler  # type: ignore[method-assign]
+    client, _ = _make_test_client(tmp_path, router=router)
+    with client:
+        res = client.post("/api/scan", json={"fee_bps": 150})
+        assert res.status_code == 200
+        snap = res.json()
+        assert len(snap["kalshi_markets"]) >= 1
+        assert all(not m["ticker"].startswith("KXMVE") for m in snap["kalshi_markets"])
+        assert len(snap["divergences"]) >= 1
 
 
 def test_sqlite_store_wal_mode(tmp_path: Path) -> None:
