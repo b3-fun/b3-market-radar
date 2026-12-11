@@ -1,4 +1,4 @@
-/* B3 Market Radar — B3IQ v3 App Design System Stylesheet */
+/* B3 Market Radar — B3IQ v4 Minimalist Design System Stylesheet */
 
 :root {
   --b3-blue: var(--hp4-brand-600);
@@ -49,137 +49,76 @@ body {
 .app-shell {
   max-width: 1440px;
   margin-inline: auto;
-  padding: 16px 20px 44px;
+  padding: 6px 20px 44px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
-/* ── Topbar (Brand + Live Pill + FX/Morpho Strip + Timestamp + Theme Icon) ── */
+/* ── Unified 52px Topbar (Zero Nested Boxes) ───────────────────────────────── */
 
 .topbar {
-  padding: 8px 12px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
+  padding: 0 2px;
+  min-height: 52px;
+  height: auto;
   flex-wrap: wrap;
 }
 
-.topbar-brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex: none;
-}
-
 .brand-name {
+  margin: 0;
   font-family: var(--b3-font-sans);
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  line-height: 1.2;
   color: var(--app-ptext);
 }
 
-.ticker-strip {
-  flex: 1 1 320px;
+/* Quiet unboxed FX & yield benchmark strip inside DeFi tab */
+.fx-strip {
   display: flex;
   align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 4px 6px;
-  background: var(--ov-panel);
-  border-radius: 8px;
-  box-shadow: var(--ov-panel-ring);
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 2px 4px;
+  font-size: 12px;
+  color: var(--app-stext);
 }
-.ticker-strip::-webkit-scrollbar {
+.fx-strip:empty {
   display: none;
 }
 
-.ticker-chip {
+.fx-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   white-space: nowrap;
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 6px;
-  background: var(--ov-card);
-  box-shadow: 0 0 0 1px var(--app-sborder);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
 }
 
-.ticker-chip__label {
+.fx-item + .fx-item::before {
+  content: "·";
+  margin-right: 9px;
+  color: var(--app-ttext);
+}
+
+.fx-item__label {
   color: var(--app-stext);
   font-weight: 500;
 }
 
-.ticker-chip__val {
+.fx-item__val {
   color: var(--app-ptext);
   font-weight: 600;
 }
 
-.ticker-chip__val--pos { color: var(--hp4-live-text); }
-.ticker-chip__val--neg { color: var(--hp4-danger); }
-
-.ticker-placeholder {
-  font-size: 12px;
-  color: var(--app-stext);
-  padding: 2px 6px;
-}
-
-.topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: none;
-}
-
-.topbar-time {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--app-stext);
-  white-space: nowrap;
-}
+.fx-item__val--pos { color: var(--hp4-live-text); }
+.fx-item__val--neg { color: var(--hp4-danger); }
 
 /* Theme toggle icon branching */
 .theme-toggle .icon-sun { display: none; }
 .theme-toggle .icon-moon { display: block; }
 :root[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
 :root[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
-
-/* ── AppPageHeader ─────────────────────────────────────────────────────────── */
-
-.page-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 2px 2px 0;
-}
-
-.page-header__copy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.page-lead {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--app-stext);
-}
-
-.page-header__actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 
 #btn-scan.is-loading .icon-refresh {
   animation: radar-spin 900ms linear infinite;
@@ -267,7 +206,7 @@ body {
 .delta-badge--pos { color: var(--hp4-live-text); }
 .delta-badge--neg { color: var(--hp4-danger); }
 
-/* ── Main Desk Card (OvCard box + OvPanelHead) ─────────────────────────────── */
+/* ── Main Desk Card & Single-Row 32px Unified Toolbar ──────────────────────── */
 
 .desk-card {
   display: flex;
@@ -278,34 +217,107 @@ body {
 .desk-head {
   flex-wrap: wrap;
   padding: 8px 10px;
+  gap: 10px;
 }
 
-.desk-head__meta {
+.b3-tabs > button[aria-selected="true"] .b3-count {
+  background: var(--hp4-accent-soft);
+  color: var(--hp4-accent-text);
+}
+
+.desk-toolbar-form {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
+  flex-wrap: wrap;
 }
 
-@media (max-width: 720px) {
-  .desk-head__meta {
-    display: none;
-  }
+.desk-search-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: var(--b3-ctrl-h-sm);
+  padding: 0 10px;
+  width: 240px;
 }
 
-.tab-count {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 0 6px;
-  height: 18px;
-  line-height: 18px;
-  border-radius: 999px;
-  background: var(--app-alpha-black-05);
+.desk-search-box:focus-within,
+.fee-field:focus-within {
+  background: var(--app-pbg);
+  box-shadow:
+    inset 0 1px 0 var(--app-alpha-black-10),
+    0 0 0 1px var(--hp4-accent),
+    0 0 0 3px rgb(48 106 255 / 0.16);
+}
+
+.desk-search-icon {
+  color: var(--app-ttext);
+  flex-shrink: 0;
+}
+
+.desk-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--app-ptext);
+  font-family: var(--b3-font-sans);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.desk-search-input::placeholder {
+  color: var(--app-ttext);
+}
+
+.fee-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--b3-ctrl-h-sm);
+  padding: 0 9px;
+  font-size: 12.5px;
   color: var(--app-stext);
+  cursor: text;
 }
 
-.b3-tabs > button[aria-selected="true"] .tab-count {
-  background: var(--hp4-accent-soft);
-  color: var(--hp4-accent-text);
+.fee-prefix,
+.fee-suffix {
+  font-weight: 500;
+  color: var(--app-stext);
+  user-select: none;
+}
+
+.fee-input {
+  width: 38px;
+  border: 0;
+  background: transparent;
+  color: var(--app-ptext);
+  font-family: var(--b3-font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: right;
+  outline: none;
+  -moz-appearance: textfield;
+}
+
+.fee-input::-webkit-inner-spin-button,
+.fee-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+@media (max-width: 820px) {
+  .desk-toolbar-form {
+    margin-left: 0;
+    width: 100%;
+  }
+  .desk-search-box {
+    flex: 1 1 180px;
+    width: auto;
+  }
 }
 
 .panel-body {
@@ -315,23 +327,7 @@ body {
   gap: 14px;
 }
 
-/* ── Standardized 36px Toolbar & Sunken Inputs ─────────────────────────────── */
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.search-form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 100%;
-  flex-wrap: wrap;
-}
+/* ── Copilot Inputs & Textarea ─────────────────────────────────────────────── */
 
 .field-inline {
   display: inline-flex;
@@ -341,10 +337,10 @@ body {
 }
 
 .radar-input {
-  height: 36px;
-  padding: 0 11px;
-  font-size: 13.5px;
-  line-height: 36px;
+  height: var(--b3-ctrl-h-sm);
+  padding: 0 10px;
+  font-size: 12.5px;
+  line-height: var(--b3-ctrl-h-sm);
 }
 
 .radar-input::placeholder,
@@ -352,19 +348,10 @@ body {
   color: var(--app-ttext);
 }
 
-.radar-input--search {
-  flex: 1 1 280px;
-  min-width: 200px;
-}
-
 .radar-input--xs {
-  width: 78px;
+  width: 72px;
   text-align: right;
   padding: 0 9px;
-}
-
-.radar-input--filter {
-  width: 220px;
 }
 
 .radar-textarea {

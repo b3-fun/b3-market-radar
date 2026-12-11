@@ -22,9 +22,9 @@
   <a class="skip-link" href="#main-desk">Skip to market desk</a>
 
   <div class="app-shell">
-    <!-- Topbar: Brand + Live Pill + FX/Morpho Strip + Timestamp + Theme Icon -->
-    <header class="b3-card topbar" aria-label="Live market ticker">
-      <div class="topbar-brand">
+    <!-- Unified 52px Topbar -->
+    <header class="b3-topbar topbar" aria-label="Market Radar navigation">
+      <div class="b3-topbar-left">
         <span class="b3-brand-mark" aria-hidden="true">
           <svg viewBox="0 0 28 28" width="28" height="28" fill="none">
             <g transform="translate(14 14) scale(0.072) translate(-160.41 -103.17)">
@@ -33,17 +33,39 @@
             </g>
           </svg>
         </span>
-        <span class="brand-name">Market Radar</span>
-        <span id="mode-pill" class="b3-pill" data-tone="quiet" title="Runtime status">Connecting</span>
+        <h1 class="brand-name">Market Radar</h1>
       </div>
 
-      <div id="ticker-items" class="ticker-strip" aria-live="off">
-        <span class="ticker-placeholder">Run a scan to load FX rates, funding APRs, and Morpho yields.</span>
-      </div>
-
-      <div class="topbar-right">
-        <span id="last-scan-time" class="topbar-time tabular-nums">No scan yet</span>
-        <button id="btn-theme" type="button" class="b3-btn b3-btn-raised theme-toggle" data-icon aria-label="Toggle color theme" title="Toggle light and dark theme">
+      <div class="b3-topbar-right">
+        <span id="status-inline" class="b3-status-inline" data-tone="live" title="Feed status">
+          <span class="b3-live-dot" aria-hidden="true"></span>
+          <span id="status-text" class="tabular-nums">Connecting…</span>
+        </span>
+        <span class="b3-vdiv" aria-hidden="true"></span>
+        <button id="btn-inspector" type="button" class="b3-btn b3-btn-raised" data-size="sm" title="Inspect pack trace, routines, and snapshot history (T)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>
+          </svg>
+          <span>Trace</span>
+        </button>
+        <button id="btn-export-snapshot" type="button" class="b3-btn b3-btn-raised" data-size="sm" title="Download latest market snapshot as JSON">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" x2="12" y1="15" y2="3"/>
+          </svg>
+          <span>Export</span>
+        </button>
+        <button id="btn-scan" type="button" class="b3-btn b3-btn-brand" data-size="sm" title="Refresh live market scan (R)">
+          <svg class="icon-refresh" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+            <path d="M21 3v5h-5"/>
+            <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
+            <path d="M8 16H3v5"/>
+          </svg>
+          <span id="btn-scan-label">Refresh</span>
+        </button>
+        <button id="btn-theme" type="button" class="b3-btn b3-btn-raised theme-toggle" data-icon data-size="sm" aria-label="Toggle color theme" title="Toggle light and dark theme">
           <svg class="icon-sun" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="4"/>
             <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
@@ -55,39 +77,6 @@
       </div>
     </header>
 
-    <!-- Page Header (AppPageHeader) -->
-    <div class="page-header">
-      <div class="page-header__copy">
-        <h1 class="b3-title">Cross-venue markets &amp; yields</h1>
-        <p class="page-lead">Live Polymarket and Kalshi odds, Hyperliquid perps funding, Morpho USDC vaults, and FX benchmarks.</p>
-      </div>
-      <div class="page-header__actions">
-        <button id="btn-scan" type="button" class="b3-btn b3-btn-brand" title="Refresh live market scan (R)">
-          <svg class="icon-refresh" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
-            <path d="M21 3v5h-5"/>
-            <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
-            <path d="M8 16H3v5"/>
-          </svg>
-          <span id="btn-scan-label">Refresh scan</span>
-        </button>
-        <button id="btn-inspector" type="button" class="b3-btn b3-btn-raised" title="Inspect pack trace, routines, and snapshot history (T)">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>
-          </svg>
-          <span>Trace</span>
-        </button>
-        <button id="btn-export-snapshot" type="button" class="b3-btn b3-btn-raised" title="Download latest market snapshot as JSON">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="7 10 12 15 17 10"/>
-            <line x1="12" x2="12" y1="15" y2="3"/>
-          </svg>
-          <span>Export JSON</span>
-        </button>
-      </div>
-    </div>
-
     <!-- Error / Notice Banner -->
     <div id="alert-banner" class="alert-banner" role="alert" hidden>
       <div class="alert-banner__body">
@@ -97,11 +86,11 @@
       <button id="btn-alert-close" type="button" class="b3-btn b3-btn-quiet" data-size="xs" aria-label="Dismiss alert">Dismiss</button>
     </div>
 
-    <!-- Unified 4-Column Figure Strip (Manrope 600 28px) -->
+    <!-- Unified 4-Column Figure Strip (Manrope 600 26px) -->
     <section class="b3-strip kpi-strip" aria-label="Key market indicators">
       <article class="kpi-cell">
         <div class="kpi-head">
-          <span id="kpi-spread-label" class="b3-label">Top prediction spread</span>
+          <span id="kpi-spread-label" class="b3-label">Top spread</span>
           <span id="kpi-spread-delta" class="delta-badge" hidden></span>
         </div>
         <div id="kpi-spread-value" class="b3-kpi">—</div>
@@ -110,7 +99,7 @@
 
       <article class="kpi-cell">
         <div class="kpi-head">
-          <span id="kpi-funding-label" class="b3-label">Peak perp funding</span>
+          <span id="kpi-funding-label" class="b3-label">Polymarket 24h vol</span>
           <span id="kpi-funding-delta" class="delta-badge" hidden></span>
         </div>
         <div id="kpi-funding-value" class="b3-kpi">—</div>
@@ -119,7 +108,7 @@
 
       <article class="kpi-cell">
         <div class="kpi-head">
-          <span id="kpi-morpho-label" class="b3-label">Best Morpho USDC APY</span>
+          <span id="kpi-morpho-label" class="b3-label">Best Morpho APY</span>
           <span id="kpi-morpho-delta" class="delta-badge" hidden></span>
         </div>
         <div id="kpi-morpho-value" class="b3-kpi">—</div>
@@ -129,37 +118,50 @@
       <article class="kpi-cell">
         <div class="kpi-head">
           <span id="kpi-packs-label" class="b3-label">Scan latency</span>
-          <span id="kpi-packs-badge" class="b3-pill" data-tone="quiet" hidden></span>
         </div>
         <div id="kpi-packs-value" class="b3-kpi">—</div>
-        <div id="kpi-packs-sub" class="kpi-sub">Active market feeds and venues</div>
+        <div id="kpi-packs-sub" class="kpi-sub">Active feeds and vaults</div>
       </article>
     </section>
 
-    <!-- Main Tabbed Desk (OvCard box + OvPanelHead) -->
+    <!-- Main Tabbed Desk (OvCard box + Unified 32px Toolbar) -->
     <main id="main-desk" class="b3-card desk-card" data-kind="box">
       <div class="b3-panel-head desk-head">
         <div class="b3-tabs" role="tablist" aria-label="Market radar views">
           <button type="button" role="tab" id="tab-spreads" aria-selected="true" tabindex="0" data-panel="panel-spreads">
-            <span>Prediction spreads</span>
-            <span id="count-spreads" class="tab-count tabular-nums" hidden>0</span>
+            <span>Spreads</span>
+            <span id="count-spreads" class="b3-count" hidden>0</span>
           </button>
           <button type="button" role="tab" id="tab-defi" aria-selected="false" tabindex="-1" data-panel="panel-defi">
-            <span>DeFi yields &amp; DEX</span>
-            <span id="count-defi" class="tab-count tabular-nums" hidden>0</span>
+            <span>DeFi</span>
+            <span id="count-defi" class="b3-count" hidden>0</span>
           </button>
           <button type="button" role="tab" id="tab-funding" aria-selected="false" tabindex="-1" data-panel="panel-funding">
-            <span>Perps funding</span>
-            <span id="count-funding" class="tab-count tabular-nums" hidden>0</span>
+            <span>Perps</span>
+            <span id="count-funding" class="b3-count" hidden>0</span>
           </button>
           <button type="button" role="tab" id="tab-copilot" aria-selected="false" tabindex="-1" data-panel="panel-copilot">
-            <span>Quant copilot</span>
-            <span id="count-briefs" class="tab-count tabular-nums" hidden>0</span>
+            <span>Copilot</span>
+            <span id="count-briefs" class="b3-count" hidden>0</span>
           </button>
         </div>
-        <div class="desk-head__meta">
-          <span id="desk-meta-text" class="b3-label">Ready</span>
-        </div>
+
+        <form id="search-form" class="desk-toolbar-form" autocomplete="off">
+          <label for="search-input" class="sr-only">Filter markets or press Enter to search venues</label>
+          <div class="desk-search-box b3-sunken">
+            <svg class="desk-search-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"/>
+              <path d="m21 21-4.3-4.3"/>
+            </svg>
+            <input id="search-input" type="search" class="desk-search-input" placeholder="Filter markets..." title="Type to filter live, or press Enter to search cross-venue topics" autocomplete="off">
+          </div>
+          <label for="fee-bps-input" class="fee-field b3-sunken" title="Round-trip fee hurdle in basis points">
+            <span class="fee-prefix">Fee</span>
+            <input id="fee-bps-input" type="number" class="fee-input tabular-nums" value="150" min="0" max="1000" step="25" aria-label="Fee basis points">
+            <span class="fee-suffix">bps</span>
+          </label>
+          <button id="btn-clear-search" type="button" class="b3-btn b3-btn-quiet" data-size="sm" hidden>Reset</button>
+        </form>
       </div>
 
       <!-- Visually hidden live status announcer for sortable tables -->
@@ -168,24 +170,6 @@
       <!-- PANEL 1: Prediction spreads -->
       <section id="panel-spreads" role="tabpanel" aria-labelledby="tab-spreads" tabindex="0">
         <div class="panel-body">
-          <div class="toolbar">
-            <form id="search-form" class="search-form">
-              <label for="search-input" class="sr-only">Search Polymarket, Kalshi, and DEX pairs</label>
-              <input id="search-input" type="search" class="b3-sunken radar-input radar-input--search" placeholder="Search cross-venue topic (Fed rates, Bitcoin, Recession, Elections)…" autocomplete="off">
-              <label for="fee-bps-input" class="field-inline">
-                <span class="b3-label">Fee bps</span>
-                <input id="fee-bps-input" type="number" class="b3-sunken radar-input radar-input--xs tabular-nums" value="150" min="0" max="1000" step="25">
-              </label>
-              <button id="btn-search" type="submit" class="b3-btn b3-btn-raised">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="11" cy="11" r="8"/>
-                  <path d="m21 21-4.3-4.3"/>
-                </svg>
-                <span>Search venues</span>
-              </button>
-              <button id="btn-clear-search" type="button" class="b3-btn b3-btn-quiet" hidden>Reset</button>
-            </form>
-          </div>
 
           <!-- Compact 1-line matched spreads well when 0 overlaps exist (no giant empty table!) -->
           <div id="spreads-empty-well" class="b3-well spreads-compact-well" hidden>
@@ -272,6 +256,8 @@
       <!-- PANEL 2: DeFi yields & DEX -->
       <section id="panel-defi" role="tabpanel" aria-labelledby="tab-defi" hidden="until-found">
         <div class="panel-body">
+          <div id="ticker-items" class="fx-strip tabular-nums" aria-label="FX and benchmark rates"></div>
+
           <div class="venue-panel">
             <div class="b3-panel-head venue-panel__head">
               <div>
@@ -369,10 +355,6 @@
                 <div>
                   <h2 class="b3-heading">Hyperliquid funding APR vs Morpho USDC</h2>
                   <span class="b3-label">Annualized predicted hourly funding benchmarked against lending yield</span>
-                </div>
-                <div class="toolbar-inline">
-                  <label for="funding-filter" class="sr-only">Filter perpetual coins</label>
-                  <input id="funding-filter" type="search" class="b3-sunken radar-input radar-input--filter" placeholder="Filter ticker (BTC, SOL, HYPE)…">
                 </div>
               </div>
               <div id="funding-chart-slot" class="svg-slot">

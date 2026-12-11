@@ -1,11 +1,10 @@
 /* ============================================================================
-   B3IQ App UI Kit v2 (v3/v4 Figma Dashboard Parity)
-   Faithfully mirrors b3-fun/b3iq frontend-platform:
-     - src/styles/app-colors.css   (Figma "B3IQ - App Design" zinc palette)
-     - src/styles/app-refresh.css  (Manrope App type scale, debossed inputs, tabs)
-     - src/styles/hp4-tokens.css   (Brand/500 #306aff, Brand/600 #0c3eff, status)
-     - src/components/app-kit/pill.css (22px light & dark tinted pills)
-     - src/dashboard/components/overview/overview.css (OvCard, OvPanelHead, data-strip)
+   B3IQ App UI Kit v4 (Minimalist Linear/Figma Dashboard Parity)
+   Faithfully mirrors b3-fun/b3iq frontend-platform + strict v4 control rhythm:
+     - Unified control heights: 32px (topbar/toolbar) & 36px (hero action bar)
+     - Concentric border radii: 12px card -> 8px panel/control -> 5px inner tab
+     - Unboxed inline live status (.b3-status-inline) + 1px divider (.b3-vdiv)
+     - Zero transition: all, scale(0.96) press feedback, tabular-nums on KPIs
    ============================================================================ */
 
 /* Self-hosted Manrope (omitting '<' and '>' U+003C/U+003E just like B3IQ's "Manrope App") */
@@ -126,8 +125,13 @@
   --app-title: 26px;
   --app-title-track: -0.028em;
   --app-heading: 16px;
-  --app-kpi: 28px;
+  --app-kpi: 26px;
   --app-control-radius: 8px;
+  --b3-ctrl-h-xs: 28px;
+  --b3-ctrl-h-sm: 32px;
+  --b3-ctrl-h: 36px;
+  --b3-ctrl-radius: 8px;
+  --b3-ctrl-inner-radius: 5px;
   --hp4-ease: cubic-bezier(0.23, 1, 0.32, 1);
   --hp4-duration-press: 120ms;
   --hp4-duration-hover: 160ms;
@@ -341,10 +345,10 @@ input[type="radio"] {
   font-family: var(--b3-font-sans);
   font-size: var(--app-kpi);
   font-weight: 600;
-  line-height: 34px;
-  letter-spacing: -0.035em;
+  line-height: 32px;
+  letter-spacing: -0.032em;
   color: var(--app-ptext);
-  font-variant-numeric: proportional-nums;
+  font-variant-numeric: tabular-nums;
 }
 .b3-footnote {
   margin: 8px 2px 0;
@@ -477,19 +481,21 @@ input[type="radio"] {
   box-shadow: none;
 }
 
-/* ── Buttons (B3IQ v3 surface rules: Brand/600 primary, Raised white secondary) */
+/* ── Buttons (B3IQ v4 strict height/radius/shadow rhythm) ─────────────────── */
 .b3-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 36px;
-  padding: 0 14px;
+  height: var(--b3-ctrl-h);
+  min-height: var(--b3-ctrl-h);
+  padding: 0 13px;
   border: 0;
-  border-radius: var(--app-control-radius);
+  border-radius: var(--b3-ctrl-radius);
   font-family: var(--b3-font-sans);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
+  line-height: 1;
   letter-spacing: -0.01em;
   white-space: nowrap;
   cursor: pointer;
@@ -501,14 +507,139 @@ input[type="radio"] {
     color var(--hp4-duration-hover) ease;
 }
 .b3-btn > svg { width: 14px; height: 14px; flex-shrink: 0; }
-.b3-btn:active:not(:disabled) { transform: scale(0.97); }
+.b3-btn:active:not(:disabled) { transform: scale(0.96); }
 .b3-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .b3-btn:focus-visible { outline: 2px solid var(--hp4-accent); outline-offset: 2px; }
 
-.b3-btn[data-size="xs"] { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
-.b3-btn[data-size="sm"] { min-height: 32px; padding: 0 12px; font-size: 13px; }
-.b3-btn[data-icon] { padding: 0; min-width: 36px; }
-.b3-btn[data-icon][data-size="sm"] { min-width: 32px; }
+.b3-btn[data-size="xs"] { height: var(--b3-ctrl-h-xs); min-height: var(--b3-ctrl-h-xs); padding: 0 9px; font-size: 12px; border-radius: 6px; }
+.b3-btn[data-size="sm"] { height: var(--b3-ctrl-h-sm); min-height: var(--b3-ctrl-h-sm); padding: 0 11px; font-size: 12.5px; border-radius: var(--b3-ctrl-radius); }
+.b3-btn[data-icon] { padding: 0; width: var(--b3-ctrl-h); min-width: var(--b3-ctrl-h); }
+.b3-btn[data-icon][data-size="sm"] { width: var(--b3-ctrl-h-sm); min-width: var(--b3-ctrl-h-sm); }
+.b3-btn[data-icon][data-size="xs"] { width: var(--b3-ctrl-h-xs); min-width: var(--b3-ctrl-h-xs); }
+
+.b3-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--app-alpha-black-05);
+  color: var(--app-stext);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Unified Topbar, Unboxed Status Indicator & Vertical Divider ──────────── */
+.b3-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 52px;
+  padding: 0 20px;
+}
+.b3-topbar-left,
+.b3-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+/* Non-interactive status readout: unboxed so it NEVER clashes with 32px buttons */
+.b3-status-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--b3-ctrl-h-sm);
+  padding: 0 2px;
+  font-family: var(--b3-font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--app-stext);
+  white-space: nowrap;
+  user-select: none;
+}
+.b3-status-inline[data-tone="live"] .b3-live-dot {
+  background: var(--hp4-live);
+  box-shadow: 0 0 0 3px var(--hp4-live-soft);
+}
+.b3-status-inline[data-tone="warning"] .b3-live-dot {
+  background: var(--hp4-warm);
+  box-shadow: 0 0 0 3px var(--hp4-warm-soft);
+}
+.b3-status-inline[data-tone="error"] .b3-live-dot {
+  background: var(--hp4-red-500);
+  box-shadow: 0 0 0 3px var(--hp4-danger-soft);
+}
+.b3-vdiv {
+  width: 1px;
+  height: 16px;
+  background: var(--app-pborder);
+  flex-shrink: 0;
+}
+
+/* Compact native <details> dropdown menu for secondary actions (Export, JSON, etc.) */
+.b3-menu {
+  position: relative;
+  display: inline-flex;
+}
+.b3-menu > summary {
+  list-style: none;
+}
+.b3-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.b3-menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 164px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--app-pbg);
+  box-shadow: 0 0 0 1px var(--app-pborder), var(--hp4-elevation-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.b3-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-ptext);
+  font-family: var(--b3-font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 140ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .b3-menu-item:hover { background: var(--app-hover); }
+}
+.b3-menu-item[data-tone="danger"] { color: var(--hp4-danger); }
+.b3-menu-item > svg { width: 13px; height: 13px; color: var(--app-stext); flex-shrink: 0; }
+.b3-menu-item[data-tone="danger"] > svg { color: var(--hp4-danger); }
+
+/* Crisp 1px image/media outline for screenshots and video frames */
+.b3-media-frame {
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--app-sborder);
+}
 
 /* Primary: Brand/600 #0c3eff at rest, lifts to Brand/500 #306aff on hover */
 .b3-btn-brand {
@@ -560,31 +691,37 @@ input[type="radio"] {
   .b3-btn-danger-quiet:hover:not(:disabled) { background: var(--hp4-danger-soft); }
 }
 
-/* ── Segmented Controls & Tabs (.app-tabnav-list parity) ──────────────────── */
+/* ── Segmented Controls & Tabs (exact 32px / 36px concentric radius rhythm) ─ */
 .b3-seg,
 .b3-tabs {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  height: var(--b3-ctrl-h-sm);
   padding: 3px;
-  border-radius: 8px;
+  border-radius: var(--b3-ctrl-radius);
   background: var(--app-track);
+}
+.b3-seg[data-size="lg"],
+.b3-tabs[data-size="lg"] {
+  height: var(--b3-ctrl-h);
 }
 .b3-seg > button,
 .b3-tabs > button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 11px;
+  gap: 5px;
+  height: 100%;
+  padding: 0 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--b3-ctrl-inner-radius);
   background: transparent;
   color: var(--app-stext);
   font-family: var(--b3-font-sans);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--hp4-duration-hover) ease, color var(--hp4-duration-hover) ease, box-shadow var(--hp4-duration-hover) ease;
@@ -684,9 +821,21 @@ input[type="radio"] {
   flex-shrink: 0;
 }
 
-/* ── Debossed Sunken Input Well (Figma shadow-debossed) ───────────────────── */
+/* ── Debossed Sunken Input & Matched Controls ─────────────────────────────── */
 .b3-input, input[type="text"], input[type="url"], input[type="search"], textarea, select {
   font-family: var(--b3-font-sans);
+}
+.b3-input,
+.b3-select {
+  height: var(--b3-ctrl-h);
+  border-radius: var(--b3-ctrl-radius);
+  font-size: 13px;
+  line-height: 1;
+}
+.b3-input[data-size="sm"],
+.b3-select[data-size="sm"] {
+  height: var(--b3-ctrl-h-sm);
+  font-size: 12.5px;
 }
 .b3-sunken {
   background: var(--app-alpha-gray);

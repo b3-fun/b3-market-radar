@@ -17,6 +17,9 @@
     searchOverride: null,
     hasAutoSelectedTab: false,
     tabsController: null,
+    mode: "live",
+    lastUpdated: "",
+    filterText: "",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -355,7 +358,7 @@
     try { localStorage.setItem(SCHEME_KEY, target); } catch (_) {}
     applySchemeMeta(target);
     if (state.snapshot) {
-      renderFundingView(state.snapshot, $("funding-filter").value);
+      renderFundingView(state.snapshot, state.filterText);
     }
     if (state.activeBrief?.chart_svg) {
       renderSafeSvg($("brief-chart-slot"), state.activeBrief.chart_svg);
@@ -531,19 +534,35 @@
     el.hidden = n <= 0;
   }
 
+  function renderStatusInline() {
+    const wrap = $("status-inline");
+    const txt = $("status-text");
+    if (!wrap || !txt) return;
+    if (state.mode === "offline") {
+      wrap.dataset.tone = "error";
+      txt.textContent = "Offline";
+      return;
+    }
+    const isDemo = state.mode === "demo";
+    wrap.dataset.tone = isDemo ? "warning" : "live";
+    const label = isDemo ? "Demo" : "Live";
+    txt.textContent = state.lastUpdated ? `${label} · ${state.lastUpdated}` : label;
+  }
+
   function renderTicker(snap) {
     const box = $("ticker-items");
-    box.replaceChildren();
+    if (box) box.replaceChildren();
     if (!snap) return;
 
-    const addChip = (label, val, tone = "") => {
+    const addItem = (label, val, tone = "") => {
+      if (!box) return;
       const el = document.createElement("span");
-      el.className = "ticker-chip";
+      el.className = "fx-item";
       const l = document.createElement("span");
-      l.className = "ticker-chip__label";
+      l.className = "fx-item__label";
       l.textContent = label;
       const v = document.createElement("span");
-      v.className = `ticker-chip__val${tone ? ` ticker-chip__val--${tone}` : ""}`;
+      v.className = `fx-item__val${tone ? ` fx-item__val--${tone}` : ""}`;
       v.textContent = val;
       el.append(l, v);
       box.appendChild(el);
@@ -552,24 +571,23 @@
     const rates = snap.fx?.rates || {};
     for (const sym of ["EUR", "GBP", "JPY", "CHF"]) {
       if (rates[sym] !== undefined) {
-        addChip(`USD/${sym}`, Number(rates[sym]).toFixed(sym === "JPY" ? 2 : 4));
+        addItem(`USD/${sym}`, Number(rates[sym]).toFixed(sym === "JPY" ? 2 : 4));
       }
     }
 
     const vault = (snap.morpho_vaults || [])[0];
     if (vault) {
-      addChip(`Morpho ${vault.asset}`, `${fmtPct(vault.net_apy_pct, 2)}`, "pos");
+      addItem(`Morpho ${vault.asset}`, `${fmtPct(vault.net_apy_pct, 2)}`, "pos");
     }
 
     const funding = snap.funding || [];
     for (const row of funding.slice(0, 3)) {
       const tone = row.annualized_apr_pct >= 0 ? "pos" : "neg";
-      addChip(`HL ${row.coin}`, `${fmtPct(row.annualized_apr_pct, 1, true)}`, tone);
+      addItem(`HL ${row.coin}`, `${fmtPct(row.annualized_apr_pct, 1, true)}`, tone);
     }
 
-    const updatedStr = `Updated ${fmtTime(snap.created_at)}`;
-    $("last-scan-time").textContent = updatedStr;
-    $("desk-meta-text").textContent = updatedStr;
+    state.lastUpdated = fmtTime(snap.created_at);
+    renderStatusInline();
   }
 
   function renderKpis(snap) {
@@ -605,9 +623,9 @@
       el.hidden = false;
     };
 
-    // Slot 1: Top prediction spread (or Active markets when no direct overlap)
+    // Slot 1: Top spread (or Active markets when no direct overlap)
     if (divergences.length > 0 && sum.top_spread_pp != null) {
-      $("kpi-spread-label").textContent = "Top prediction spread";
+      $("kpi-spread-label").textContent = "Top spread";
       $("kpi-spread-value").textContent = `${Number(sum.top_spread_pp).toFixed(1)} pp`;
       $("kpi-spread-sub").textContent = `${sum.divergence_count || divergences.length} matched · ${sum.actionable_divergences || 0} net positive`;
       // Suppress discontinuous matcher-upgrade deltas (> 30 pp) so unexplained crimson jumps never alarm users.
@@ -620,7 +638,7 @@
       setDelta("kpi-spread-delta", null, "");
     }
 
-    // Slot 2: Peak Hyperliquid funding (or Top Polymarket 24h volume when Hyperliquid upstream is unavailable)
+    // Slot 2: Peak Hyperliquid funding (or Polymarket 24h vol when Hyperliquid upstream is unavailable)
     if (funding.length > 0 && sum.top_funding_apr != null) {
       const firstFunding = funding[0];
       $("kpi-funding-label").textContent = "Peak perp funding";
@@ -630,7 +648,7 @@
         : "Hyperliquid hourly rate annualized";
       setDelta("kpi-funding-delta", latestMeta.delta_funding_apr, "%");
     } else if (poly.length > 0 && (poly[0].volume_24h || 0) > 0) {
-      $("kpi-funding-label").textContent = "Top Polymarket 24h vol";
+      $("kpi-funding-label").textContent = "Polymarket 24h vol";
       $("kpi-funding-value").textContent = fmtUsd(poly[0].volume_24h);
       $("kpi-funding-sub").textContent = poly[0].title;
       $("kpi-funding-sub").title = poly[0].title;
@@ -642,50 +660,60 @@
       setDelta("kpi-funding-delta", null, "");
     }
 
-    // Slot 3: Best Morpho USDC APY
+    // Slot 3: Best Morpho APY
     const topVault = vaults[0];
-    $("kpi-morpho-label").textContent = "Best Morpho USDC APY";
+    $("kpi-morpho-label").textContent = "Best Morpho APY";
     $("kpi-morpho-value").textContent = sum.best_morpho_apy != null ? fmtPct(sum.best_morpho_apy, 2) : "—";
     $("kpi-morpho-sub").textContent = topVault
       ? `${topVault.name} · ${fmtUsd(topVault.tvl_usd)} TVL`
       : "Ethereum mainnet MetaMorpho net yield";
     setDelta("kpi-morpho-delta", latestMeta.delta_morpho_apy, "%");
 
-    // Slot 4: Scan latency & active feed health (quiet, zero screaming yellow)
+    // Slot 4: Scan latency (feed count integrated cleanly into subtext, zero corner pill)
     const ok = sum.packs_ok || 0;
     const failed = sum.packs_failed || 0;
     const total = ok + failed;
-    const badge = $("kpi-packs-badge");
-    badge.hidden = total === 0;
-    if (total > 0) {
-      setPillContent(badge, {
-        text: `${ok}/${total} feeds`,
-        tone: failed === 0 ? "success" : "quiet",
-        icon: "check",
-      });
-      if (failed > 0) {
-        const failedRefs = (snap.pack_calls || [])
-          .filter((c) => c.status !== "ok")
-          .map((c) => c.ref || `${c.pack}/${c.action}`)
-          .join(", ");
-        badge.title = `Partial feed availability (${failedRefs} temporarily unavailable)`;
-      } else {
-        badge.title = "All market feeds responding";
-      }
-    }
+    const subEl = $("kpi-packs-sub");
     $("kpi-packs-label").textContent = "Scan latency";
     $("kpi-packs-value").textContent = snap.duration_ms ? fmtDurationMs(snap.duration_ms) : "—";
-    $("kpi-packs-sub").textContent = snap.source_mode === "demo"
-      ? `Demo fixture · ${vaults.length} vaults · ${dexPairs.length} DEX pools`
-      : `${vaults.length} Morpho vaults · ${dexPairs.length} DEX pools`;
+    const subParts = [];
+    if (total > 0) subParts.push(`${ok}/${total} feeds`);
+    subParts.push(`${vaults.length} ${vaults.length === 1 ? "vault" : "vaults"}`);
+    if (snap.source_mode === "demo") subParts.push("demo");
+    subEl.textContent = subParts.join(" · ");
+    if (failed > 0) {
+      const failedRefs = (snap.pack_calls || [])
+        .filter((c) => c.status !== "ok")
+        .map((c) => c.ref || `${c.pack}/${c.action}`)
+        .join(", ");
+      subEl.title = `Partial feed availability (${failedRefs} temporarily unavailable)`;
+    } else {
+      subEl.title = `${dexPairs.length} DEX pools responding`;
+    }
   }
 
-  function renderSpreadsView(data, { searchQuery = "" } = {}) {
-    const divergences = data.divergences || [];
-    const poly = data.polymarket_markets || [];
-    const kalshi = data.kalshi_markets || [];
+  function renderSpreadsView(data, { searchQuery = "", filterText = "" } = {}) {
+    if (!data) return;
+    const allDivergences = data.divergences || [];
+    const allPoly = data.polymarket_markets || [];
+    const allKalshi = data.kalshi_markets || [];
 
-    updateTabBadge("count-spreads", divergences.length > 0 ? divergences.length : poly.length + kalshi.length);
+    updateTabBadge("count-spreads", allDivergences.length > 0 ? allDivergences.length : allPoly.length + allKalshi.length);
+
+    const q = filterText.trim().toLowerCase();
+    const feePct = Math.max(0, Number($("fee-bps-input")?.value || 150)) / 100;
+    const divergences = q
+      ? allDivergences.filter((row) =>
+          `${row.polymarket_title || ""} ${row.kalshi_title || ""} ${row.kalshi_ticker || ""}`.toLowerCase().includes(q)
+        )
+      : allDivergences;
+    const poly = q
+      ? allPoly.filter((m) => (m.title || "").toLowerCase().includes(q))
+      : allPoly;
+    const kalshi = q
+      ? allKalshi.filter((m) => `${m.title || ""} ${m.ticker || ""}`.toLowerCase().includes(q))
+      : allKalshi;
+
     $("poly-count").textContent = `${poly.length} ${poly.length === 1 ? "market" : "markets"}`;
     $("kalshi-count").textContent = `${kalshi.length} ${kalshi.length === 1 ? "contract" : "contracts"}`;
 
@@ -697,13 +725,24 @@
     if (!divergences.length) {
       tableWrap.hidden = true;
       emptyWell.hidden = false;
-      $("spreads-empty-text").textContent = searchQuery
-        ? `No overlapping contracts matched "${searchQuery}". Try another topic:`
+      const activeQ = searchQuery || filterText.trim();
+      $("spreads-empty-text").textContent = activeQ
+        ? `No overlapping contracts matched "${activeQ}". Press Enter to query venues or try:`
         : "No direct Polymarket–Kalshi overlap in top list. Try a topic search:";
     } else {
       emptyWell.hidden = true;
       tableWrap.hidden = false;
       for (const row of divergences) {
+        const absSpread = Math.abs(Number(row.spread_pp || 0));
+        const netEdge = Math.max(0, Number((absSpread - feePct).toFixed(2)));
+        const sig = netEdge > 0
+          ? (row.spread_pp > 0 ? "buy_polymarket_sell_kalshi" : "buy_kalshi_sell_polymarket")
+          : "no_edge";
+        const origNet = Number(row.net_edge_pp || 0);
+        const liqEdge = origNet > 0 && netEdge > 0
+          ? Number(((row.liquidity_weighted_edge_pp || 0) * (netEdge / origNet)).toFixed(2))
+          : (netEdge > 0 ? Number((row.liquidity_weighted_edge_pp || 0).toFixed(2)) : 0);
+
         const tr = document.createElement("tr");
 
         const tdTitle = document.createElement("td");
@@ -730,22 +769,22 @@
 
         const tdSpread = document.createElement("td");
         tdSpread.className = `num ${row.spread_pp >= 0 ? "val-pos" : "val-neg"}`;
-        tdSpread.dataset.value = String(row.abs_spread_pp);
+        tdSpread.dataset.value = String(absSpread);
         tdSpread.textContent = `${row.spread_pp > 0 ? "+" : ""}${row.spread_pp.toFixed(1)} pp`;
 
         const tdNet = document.createElement("td");
-        tdNet.className = `num ${row.net_edge_pp > 0 ? "val-accent" : ""}`;
-        tdNet.dataset.value = String(row.net_edge_pp);
-        tdNet.textContent = `${row.net_edge_pp.toFixed(1)} pp`;
+        tdNet.className = `num ${netEdge > 0 ? "val-accent" : ""}`;
+        tdNet.dataset.value = String(netEdge);
+        tdNet.textContent = `${netEdge.toFixed(1)} pp`;
 
         const tdLiq = document.createElement("td");
         tdLiq.className = "num";
-        tdLiq.dataset.value = String(row.liquidity_weighted_edge_pp);
-        tdLiq.textContent = `${row.liquidity_weighted_edge_pp.toFixed(2)} pp`;
+        tdLiq.dataset.value = String(liqEdge);
+        tdLiq.textContent = `${liqEdge.toFixed(2)} pp`;
 
         const tdSig = document.createElement("td");
-        tdSig.dataset.value = row.signal;
-        tdSig.appendChild(makeSignalPill(row.signal));
+        tdSig.dataset.value = sig;
+        tdSig.appendChild(makeSignalPill(sig));
 
         const tdScore = document.createElement("td");
         tdScore.className = "num";
@@ -949,12 +988,24 @@
     }
   }
 
-  function renderDefiView(snap) {
-    const vaults = snap?.morpho_vaults || [];
-    const pairs = snap?.dex?.pairs || [];
-    const boosted = snap?.dex?.boosted || [];
+  function renderDefiView(snap, filterText = "") {
+    const allVaults = snap?.morpho_vaults || [];
+    const allPairs = snap?.dex?.pairs || [];
+    const allBoosted = snap?.dex?.boosted || [];
 
-    updateTabBadge("count-defi", vaults.length + pairs.length);
+    updateTabBadge("count-defi", allVaults.length + allPairs.length);
+
+    const q = filterText.trim().toLowerCase();
+    const vaults = q
+      ? allVaults.filter((v) => `${v.name || ""} ${v.asset || ""} ${v.chain_name || ""}`.toLowerCase().includes(q))
+      : allVaults;
+    const pairs = q
+      ? allPairs.filter((p) => `${p.symbol || ""} ${p.dex_id || ""} ${p.chain_id || ""}`.toLowerCase().includes(q))
+      : allPairs;
+    const boosted = q
+      ? allBoosted.filter((b) => `${b.chain_id || ""} ${b.description || ""} ${b.token_address || ""}`.toLowerCase().includes(q))
+      : allBoosted;
+
     $("morpho-count").textContent = `${vaults.length} ${vaults.length === 1 ? "vault" : "vaults"}`;
     $("dex-pairs-count").textContent = `${pairs.length} ${pairs.length === 1 ? "pair" : "pairs"}`;
     $("dex-boosted-count").textContent = `${boosted.length} ${boosted.length === 1 ? "token" : "tokens"}`;
@@ -1206,17 +1257,32 @@
     }
   }
 
+  function applyLiveFilter(rawText) {
+    state.filterText = String(rawText || "");
+    const activeData = state.searchOverride || state.snapshot;
+    if (activeData) {
+      renderSpreadsView(activeData, {
+        searchQuery: state.searchOverride?.query || "",
+        filterText: state.searchOverride ? "" : state.filterText,
+      });
+    }
+    if (state.snapshot) {
+      renderDefiView(state.snapshot, state.filterText);
+      renderFundingView(state.snapshot, state.filterText);
+    }
+  }
+
   function renderSnapshot(snap) {
     state.snapshot = snap;
     state.searchOverride = null;
     $("btn-clear-search").hidden = true;
     renderTicker(snap);
     renderKpis(snap);
-    renderSpreadsView(snap);
-    renderDefiView(snap);
-    renderFundingView(snap, $("funding-filter").value);
+    renderSpreadsView(snap, { filterText: state.filterText });
+    renderDefiView(snap, state.filterText);
+    renderFundingView(snap, state.filterText);
 
-    // On first load, if prediction books are empty while DeFi vaults are populated, land on DeFi yields & DEX.
+    // On first load, if prediction books are empty while DeFi vaults are populated, land on DeFi tab.
     if (!state.hasAutoSelectedTab && state.tabsController) {
       state.hasAutoSelectedTab = true;
       const polyCount = (snap.polymarket_markets || []).length;
@@ -1468,16 +1534,13 @@
   }
 
   async function loadHealth() {
-    const pill = $("mode-pill");
     try {
       const h = await apiJson("./healthz", { method: "GET" });
-      if (h.mode === "demo") {
-        setPillContent(pill, { text: "Demo", tone: "warning" });
-      } else {
-        setPillContent(pill, { text: "Live", tone: "success", liveDot: true });
-      }
+      state.mode = h.mode === "demo" ? "demo" : "live";
+      renderStatusInline();
     } catch (err) {
-      setPillContent(pill, { text: "Offline", tone: "error", icon: "alert" });
+      state.mode = "offline";
+      renderStatusInline();
       showAlert("Service offline", err.message);
     }
   }
@@ -1532,28 +1595,30 @@
     } finally {
       btn.disabled = false;
       btn.classList.remove("is-loading");
-      lbl.textContent = "Refresh scan";
+      lbl.textContent = "Refresh";
     }
   }
 
   async function runSearch(query) {
     clearAlert();
-    const btn = $("btn-search");
-    btn.disabled = true;
+    const input = $("search-input");
+    if (input) input.setAttribute("aria-busy", "true");
     try {
       const feeBps = Number($("fee-bps-input").value || 150);
       const res = await apiJson("./api/search", {
         method: "POST",
         body: JSON.stringify({ query, fee_bps: feeBps }),
       });
-      state.searchOverride = res;
+      state.searchOverride = { ...res, query };
       $("btn-clear-search").hidden = false;
-      $("desk-meta-text").textContent = `Topic: "${query}" · ${res.divergences.length} matched`;
+      if (state.tabsController) {
+        state.tabsController.activateTab($("tab-spreads"), false);
+      }
       renderSpreadsView(res, { searchQuery: query });
     } catch (err) {
       showAlert("Venue search failed", err.message);
     } finally {
-      btn.disabled = false;
+      if (input) input.removeAttribute("aria-busy");
     }
   }
 
@@ -1685,8 +1750,31 @@
     $("search-form").addEventListener("submit", (e) => {
       e.preventDefault();
       const q = $("search-input").value.trim();
-      if (!q) return;
+      if (!q) {
+        state.searchOverride = null;
+        state.filterText = "";
+        $("btn-clear-search").hidden = true;
+        if (state.snapshot) renderSnapshot(state.snapshot);
+        return;
+      }
       runSearch(q);
+    });
+
+    $("search-input").addEventListener("input", (e) => {
+      const val = e.target.value;
+      if (!val.trim() && state.searchOverride) {
+        state.searchOverride = null;
+        $("btn-clear-search").hidden = true;
+      }
+      applyLiveFilter(val);
+    });
+
+    $("fee-bps-input").addEventListener("change", () => {
+      if (state.searchOverride?.query) {
+        runSearch(state.searchOverride.query);
+      } else if (state.snapshot) {
+        renderSpreadsView(state.snapshot, { filterText: state.filterText });
+      }
     });
 
     for (const chip of document.querySelectorAll(".topic-chip[data-topic]")) {
@@ -1694,21 +1782,21 @@
         const topic = chip.dataset.topic || "";
         if (!topic) return;
         $("search-input").value = topic;
+        state.filterText = topic;
         runSearch(topic);
       });
     }
 
     $("btn-clear-search").addEventListener("click", () => {
       $("search-input").value = "";
+      state.filterText = "";
+      state.searchOverride = null;
       $("btn-clear-search").hidden = true;
       if (state.snapshot) {
-        $("desk-meta-text").textContent = `Updated ${fmtTime(state.snapshot.created_at)}`;
         renderSpreadsView(state.snapshot);
+        renderDefiView(state.snapshot);
+        renderFundingView(state.snapshot);
       }
-    });
-
-    $("funding-filter").addEventListener("input", (e) => {
-      if (state.snapshot) renderFundingView(state.snapshot, e.target.value);
     });
 
     $("brief-form").addEventListener("submit", (e) => {
