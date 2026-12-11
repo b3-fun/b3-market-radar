@@ -365,8 +365,16 @@ def _extract_range_bounds(title: str) -> tuple[float, float] | None:
         return None
 
 
+_RATE_CUT_RE = re.compile(r"\b(?:rate\s+cuts?|cut\s+rates?|cuts?|decrease|lower)\b", re.IGNORECASE)
+_RATE_HIKE_RE = re.compile(r"\b(?:rate\s+hikes?|hike\s+rates?|hikes?|increase|raise)\b", re.IGNORECASE)
+
+
 def has_contract_type_conflict(title_a: str, title_b: str) -> bool:
-    """Reject pairing incompatible payoff structures (one-touch vs expiry, range vs threshold, or mismatched range widths)."""
+    """Reject pairing incompatible payoff structures (one-touch vs expiry, range vs threshold, mismatched range widths, or cut vs hike)."""
+    a_cut, a_hike = bool(_RATE_CUT_RE.search(title_a)), bool(_RATE_HIKE_RE.search(title_a))
+    b_cut, b_hike = bool(_RATE_CUT_RE.search(title_b)), bool(_RATE_HIKE_RE.search(title_b))
+    if (a_cut and not a_hike and b_hike and not b_cut) or (b_cut and not b_hike and a_hike and not a_cut):
+        return True
     kind_a = contract_structure(title_a)
     kind_b = contract_structure(title_b)
     if {kind_a, kind_b} == {"touch", "expiry"}:
