@@ -316,7 +316,12 @@
     const n = Number(val || 0);
     if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
     if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
-    return n.toLocaleString();
+    return n.toLocaleString("en-US");
+  }
+
+  function fmtDurationMs(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+    return `${Math.round(Number(val)).toLocaleString("en-US")} ms`;
   }
 
   function showAlert(title, message, tone = "error") {
@@ -570,7 +575,7 @@
   function renderKpis(snap) {
     if (!snap) return;
     const sum = snap.summary || {};
-    const latestMeta = state.snapshots[0] || {};
+    const latestMeta = state.snapshots.find((s) => s.id === snap.id) || state.snapshots[0] || {};
     const poly = snap.polymarket_markets || [];
     const kalshi = snap.kalshi_markets || [];
     const divergences = snap.divergences || [];
@@ -579,16 +584,24 @@
     const dexPairs = snap.dex?.pairs || [];
     const dexBoosted = snap.dex?.boosted || [];
 
-    const setDelta = (elId, val, unit) => {
+    const setDelta = (elId, val, unit, { maxAbs = Infinity } = {}) => {
       const el = $(elId);
-      if (val === null || val === undefined || Math.abs(Number(val)) < 0.01) {
+      const n = Number(val);
+      if (
+        val === null ||
+        val === undefined ||
+        Number.isNaN(n) ||
+        Math.abs(n) < 0.01 ||
+        Math.abs(n) > maxAbs
+      ) {
         el.textContent = "";
+        el.removeAttribute("title");
         el.hidden = true;
         return;
       }
-      const n = Number(val);
       el.textContent = `${n > 0 ? "+" : ""}${n.toFixed(2)}${unit}`;
       el.className = `delta-badge ${n >= 0 ? "delta-badge--pos" : "delta-badge--neg"}`;
+      el.title = "Change vs previous scan";
       el.hidden = false;
     };
 
@@ -597,7 +610,8 @@
       $("kpi-spread-label").textContent = "Top prediction spread";
       $("kpi-spread-value").textContent = `${Number(sum.top_spread_pp).toFixed(1)} pp`;
       $("kpi-spread-sub").textContent = `${sum.divergence_count || divergences.length} matched · ${sum.actionable_divergences || 0} net positive`;
-      setDelta("kpi-spread-delta", latestMeta.delta_spread_pp, " pp");
+      // Suppress discontinuous matcher-upgrade deltas (> 30 pp) so unexplained crimson jumps never alarm users.
+      setDelta("kpi-spread-delta", latestMeta.delta_spread_pp, " pp", { maxAbs: 30 });
     } else {
       const totalMarkets = poly.length + kalshi.length;
       $("kpi-spread-label").textContent = "Active markets";
@@ -660,7 +674,7 @@
       }
     }
     $("kpi-packs-label").textContent = "Scan latency";
-    $("kpi-packs-value").textContent = snap.duration_ms ? `${Math.round(snap.duration_ms)} ms` : "—";
+    $("kpi-packs-value").textContent = snap.duration_ms ? fmtDurationMs(snap.duration_ms) : "—";
     $("kpi-packs-sub").textContent = snap.source_mode === "demo"
       ? `Demo fixture · ${vaults.length} vaults · ${dexPairs.length} DEX pools`
       : `${vaults.length} Morpho vaults · ${dexPairs.length} DEX pools`;
@@ -1152,7 +1166,7 @@
         left.textContent = c.ref || `${c.pack}/${c.action}`;
         const right = document.createElement("span");
         right.className = c.status === "ok" ? "val-pos tabular-nums" : "val-neg";
-        right.textContent = c.status === "ok" ? `${Math.round(c.duration_ms || 0)} ms` : "Unavailable";
+        right.textContent = c.status === "ok" ? fmtDurationMs(c.duration_ms || 0) : "Unavailable";
         right.title = c.error || "";
         div.append(left, right);
         grid.appendChild(div);
@@ -1315,7 +1329,7 @@
     $("sandbox-code").textContent = brief.quant_code || "Sandbox execution skipped for this brief.";
     const sbMeta = brief.metrics?.sandbox;
     $("sandbox-meta-label").textContent = sbMeta?.duration_ms
-      ? `Verified in ${Math.round(sbMeta.duration_ms)} ms`
+      ? `Verified in ${fmtDurationMs(sbMeta.duration_ms)}`
       : (brief.include_quant_sandbox ? "Isolated Python" : "Skipped");
 
     $("btn-export-brief-md").disabled = !brief.answer_markdown;
@@ -1332,7 +1346,7 @@
       appendTimelineRow(
         "Feed",
         data.ref || data.key || "action",
-        ok ? `${Math.round(data.duration_ms || 0)} ms` : "Unavailable",
+        ok ? fmtDurationMs(data.duration_ms || 0) : "Unavailable",
         ok ? "success" : "error"
       );
     } else if (type === "sandbox") {
@@ -1341,7 +1355,7 @@
       appendTimelineRow(
         "Sandbox",
         data.message || "Isolated Python verification",
-        data.duration_ms ? `${Math.round(data.duration_ms)} ms` : "",
+        data.duration_ms ? fmtDurationMs(data.duration_ms) : "",
         phase === "completed" && ok ? "success" : (ok ? "brand" : "error")
       );
     } else if (type === "error") {

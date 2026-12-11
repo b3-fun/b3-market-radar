@@ -130,6 +130,62 @@ MONTH_TOKENS = {
     "dec",
 }
 
+_YEAR_RE = re.compile(r"\b(20[2-3]\d)\b")
+_BEFORE_YEAR_RE = re.compile(r"\b(?:before|prior\s+to|until|by)\s+(20[2-3]\d)\b", re.IGNORECASE)
+_IN_YEAR_RE = re.compile(
+    r"\b(?:in|during|for|throughout|happen\s+in|occur\s+in|within|by\s+(?:the\s+)?end\s+of|q[1-4])\s+(20[2-3]\d)\b",
+    re.IGNORECASE,
+)
+_AFTER_YEAR_RE = re.compile(r"\b(?:after|following)\s+(20[2-3]\d)\b", re.IGNORECASE)
+_QUARTER_RE = re.compile(r"\b(q[1-4])\b", re.IGNORECASE)
+_MONTH_DAY_RE = re.compile(
+    r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b",
+    re.IGNORECASE,
+)
+
+_TOUCH_CONTRACT_RE = re.compile(
+    r"\b("
+    r"dip\s+to|dips\s+to|dip\s+below|dips\s+below|"
+    r"drop\s+to|drops\s+to|drop\s+below|drops\s+below|"
+    r"fall\s+to|falls\s+to|fall\s+below|falls\s+below|"
+    r"break\s+below|break\s+above|rise\s+to|climb\s+to|"
+    r"reach|reaches|hit|hits|touch|touches|"
+    r"crash\s+to|plunge\s+to|surge\s+to|"
+    r"ever\s+(?:exceed|fall\s+below|drop\s+below|reach|hit)"
+    r")\b",
+    re.IGNORECASE,
+)
+_TOUCH_DOWN_RE = re.compile(
+    r"\b(dip\s+to|dips\s+to|dip\s+below|dips\s+below|drop\s+to|drops\s+to|drop\s+below|drops\s+below|fall\s+to|falls\s+to|fall\s+below|falls\s+below|break\s+below|crash\s+to|plunge\s+to)\b",
+    re.IGNORECASE,
+)
+_TOUCH_UP_RE = re.compile(
+    r"\b(reach|reaches|hit|hits|break\s+above|rise\s+to|climb\s+to|surge\s+to)\b",
+    re.IGNORECASE,
+)
+_EXPIRY_PRICE_ON_RE = re.compile(r"\bprice\s+on\b", re.IGNORECASE)
+_EXPIRY_PRICE_BE_RE = re.compile(
+    r"\bprice\s+(?:of\s+[a-z0-9\s.&'-]+?\s+)?(?:be|is|stay|remain)\s+(?:at\s+or\s+)?(?:above|below|over|under|between|at\s+least|at\s+most)\b",
+    re.IGNORECASE,
+)
+_EXPIRY_CLOSE_RE = re.compile(
+    r"\b(?:close|closes|closing|settle|settles|settlement|end|ends|finish|finishes)\s+(?:at\s+or\s+)?(?:above|below|over|under|at|between)\b",
+    re.IGNORECASE,
+)
+_EXPIRY_LEVEL_RE = re.compile(
+    r"\b(?:or\s+above|or\s+below|be\s+above|be\s+below|above|below|over|under|at\s+least|at\s+most)\b",
+    re.IGNORECASE,
+)
+_POINT_IN_TIME_RE = re.compile(
+    r"\b(?:"
+    r"on\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}"
+    r"|on\s+\d{1,2}[/-]\d{1,2}"
+    r"|at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)"
+    r"|(?:on|at)\s+(?:expiry|expiration|close|settlement)"
+    r")\b",
+    re.IGNORECASE,
+)
+
 SAFE_SVG_TAGS = {
     "svg",
     "g",
@@ -218,6 +274,82 @@ def _expand_numeric_token(token: str) -> str:
     return str(int(val)) if val.is_integer() else str(round(val, 2))
 
 
+def _extract_month_days(text: str) -> set[tuple[str, int]]:
+    pairs: set[tuple[str, int]] = set()
+    for m_raw, d_raw in _MONTH_DAY_RE.findall(text):
+        mon = TOKEN_SYNONYMS.get(m_raw.lower(), m_raw.lower()[:3])
+        day = int(d_raw)
+        if mon in MONTH_TOKENS and 1 <= day <= 31:
+            pairs.add((mon, day))
+    return pairs
+
+
+def has_temporal_horizon_conflict(title_a: str, title_b: str) -> bool:
+    """Return True when two contracts specify incompatible temporal horizons (years, before vs in, dates, quarters)."""
+    a = title_a.lower()
+    b = title_b.lower()
+
+    years_a = set(_YEAR_RE.findall(a))
+    years_b = set(_YEAR_RE.findall(b))
+    if years_a and years_b:
+        shared_years = years_a & years_b
+        if not shared_years:
+            return True
+        before_a = set(_BEFORE_YEAR_RE.findall(a))
+        before_b = set(_BEFORE_YEAR_RE.findall(b))
+        in_a = set(_IN_YEAR_RE.findall(a))
+        in_b = set(_IN_YEAR_RE.findall(b))
+        after_a = set(_AFTER_YEAR_RE.findall(a))
+        after_b = set(_AFTER_YEAR_RE.findall(b))
+        for y in shared_years:
+            if (y in before_a and y in in_b) or (y in before_b and y in in_a):
+                return True
+            if (y in before_a) != (y in before_b):
+                return True
+            if (y in after_a) != (y in after_b):
+                return True
+
+    dates_a = _extract_month_days(a)
+    dates_b = _extract_month_days(b)
+    if dates_a and dates_b and not (dates_a & dates_b):
+        return True
+
+    quarters_a = {q.lower() for q in _QUARTER_RE.findall(a)}
+    quarters_b = {q.lower() for q in _QUARTER_RE.findall(b)}
+    if quarters_a and quarters_b and not (quarters_a & quarters_b):
+        return True
+
+    return False
+
+
+def contract_structure(title: str) -> str:
+    """Classify derivative payoff structure: 'touch' (path-dependent barrier), 'expiry' (point-in-time settle), or 'neutral'."""
+    if _TOUCH_CONTRACT_RE.search(title):
+        return "touch"
+    if (
+        _EXPIRY_PRICE_ON_RE.search(title)
+        or _EXPIRY_PRICE_BE_RE.search(title)
+        or _EXPIRY_CLOSE_RE.search(title)
+        or (_EXPIRY_LEVEL_RE.search(title) and _POINT_IN_TIME_RE.search(title))
+    ):
+        return "expiry"
+    return "neutral"
+
+
+def has_contract_type_conflict(title_a: str, title_b: str) -> bool:
+    """Reject pairing path-dependent one-touch barrier contracts against point-in-time expiry settlement contracts."""
+    kind_a = contract_structure(title_a)
+    kind_b = contract_structure(title_b)
+    if {kind_a, kind_b} == {"touch", "expiry"}:
+        return True
+    if kind_a == "touch" and kind_b == "touch":
+        a_down, a_up = bool(_TOUCH_DOWN_RE.search(title_a)), bool(_TOUCH_UP_RE.search(title_a))
+        b_down, b_up = bool(_TOUCH_DOWN_RE.search(title_b)), bool(_TOUCH_UP_RE.search(title_b))
+        if (a_down and not a_up and b_up and not b_down) or (b_down and not b_up and a_up and not a_down):
+            return True
+    return False
+
+
 def tokenize_market_title(text: str) -> tuple[set[str], set[str], set[str], set[str]]:
     """Return (content_tokens, strike_numbers, year_tokens, month_tokens) canonicalized for cross-venue matching."""
     lowered = text.lower().replace("’", "'").replace("$", " ")
@@ -229,29 +361,42 @@ def tokenize_market_title(text: str) -> tuple[set[str], set[str], set[str], set[
     strikes: set[str] = set()
     years: set[str] = set()
     months: set[str] = set()
+    prev_was_month = False
     for raw in raw_tokens:
         expanded = _expand_numeric_token(raw)
         mapped = TOKEN_SYNONYMS.get(expanded, expanded)
         if mapped in STOP_WORDS:
+            prev_was_month = False
             continue
         if len(mapped) == 1 and not mapped.isdigit():
+            prev_was_month = False
             continue
         tokens.add(mapped)
+        is_month_day = prev_was_month and mapped.isdigit() and 1 <= int(mapped) <= 31
         if re.fullmatch(r"\d+(?:\.\d+)?", mapped):
             if re.fullmatch(r"20[2-3]\d", mapped):
                 years.add(mapped)
-            else:
+            elif not is_month_day:
                 strikes.add(mapped)
         if mapped in MONTH_TOKENS:
             months.add(mapped)
+            prev_was_month = True
+        else:
+            prev_was_month = False
     return tokens, strikes, years, months
 
 
 def title_similarity(title_a: str, title_b: str) -> float:
-    """Compute a 0..1 similarity score between Polymarket and Kalshi titles with contradiction penalties."""
+    """Compute a 0..1 similarity score between Polymarket and Kalshi titles with quant compatibility guards."""
+    if has_temporal_horizon_conflict(title_a, title_b) or has_contract_type_conflict(title_a, title_b):
+        return 0.0
+
     toks_a, strikes_a, years_a, months_a = tokenize_market_title(title_a)
     toks_b, strikes_b, years_b, months_b = tokenize_market_title(title_b)
     if not toks_a or not toks_b:
+        return 0.0
+
+    if months_a and months_b and not (months_a & months_b):
         return 0.0
 
     intersection = toks_a & toks_b
@@ -264,21 +409,16 @@ def title_similarity(title_a: str, title_b: str) -> float:
     overlap_coeff = len(intersection) / min(len(toks_a), len(toks_b))
     score = 0.45 * dice + 0.30 * jaccard + 0.25 * overlap_coeff
 
-    # Contradictory strike prices ($100k vs $250k), years (2026 vs 2027), or months (Jun vs Dec) penalize match.
-    if strikes_a and strikes_b and not (strikes_a & strikes_b):
-        score *= 0.25
-    if years_a and years_b and not (years_a & years_b):
-        score *= 0.35
-    if months_a and months_b and not (months_a & months_b):
-        score *= 0.40
-
-    # Reward explicit shared strike numbers / dates.
+    # Reward explicit shared strike numbers / dates, then apply contradiction penalty last so mismatched strikes never pass.
     if strikes_a & strikes_b:
         score = min(1.0, score + 0.08)
     if years_a & years_b:
         score = min(1.0, score + 0.04)
     if months_a & months_b:
         score = min(1.0, score + 0.06)
+
+    if strikes_a and strikes_b and not (strikes_a & strikes_b):
+        score *= 0.25
 
     return round(min(1.0, max(0.0, score)), 4)
 
@@ -473,6 +613,36 @@ def is_kalshi_parlay_or_spam(
     return False
 
 
+def _norm_label_key(title: str) -> str:
+    return re.sub(r"\s+", " ", str(title or "").strip().lower())
+
+
+def _format_kalshi_strike_detail(item: dict[str, Any], raw_title: str) -> str:
+    floor_s = safe_float(item.get("floor_strike"))
+    cap_s = safe_float(item.get("cap_strike"))
+    if floor_s is None and cap_s is None:
+        return ""
+    strike_type = str(item.get("strike_type") or "").strip().lower()
+    lower = raw_title.lower()
+    is_usd = "$" in raw_title or any(w in lower for w in ("price", "bitcoin", "btc", "ethereum", "eth", "solana", "sol", "usd"))
+
+    def _fmt(val: float) -> str:
+        num = f"{val:,.0f}" if float(val).is_integer() else f"{val:,.2f}".rstrip("0").rstrip(".")
+        return f"${num}" if is_usd else num
+
+    if floor_s is not None and cap_s is not None:
+        return f"{_fmt(floor_s)}–{_fmt(cap_s)}"
+    if floor_s is not None:
+        if strike_type in {"greater", "greater_or_equal", ""}:
+            return f"{_fmt(floor_s)} or above"
+        return f"≥ {_fmt(floor_s)}"
+    if cap_s is not None:
+        if strike_type in {"less", "less_or_equal", ""}:
+            return f"{_fmt(cap_s)} or below"
+        return f"≤ {_fmt(cap_s)}"
+    return ""
+
+
 def normalize_kalshi_markets(payload: Any) -> list[dict[str, Any]]:
     raw_markets: list[dict[str, Any]] = []
     if isinstance(payload, dict):
@@ -509,6 +679,10 @@ def normalize_kalshi_markets(payload: Any) -> list[dict[str, Any]]:
         title = raw_title
         if sub and sub.lower() not in raw_title.lower() and sub.lower() not in {"yes", "no"}:
             title = f"{raw_title} ({sub})"
+        else:
+            strike_detail = _format_kalshi_strike_detail(item, raw_title)
+            if strike_detail and strike_detail.lower() not in raw_title.lower():
+                title = f"{raw_title} ({strike_detail})"
         if not title:
             continue
         dedupe_key = ticker or title.lower()
@@ -568,7 +742,16 @@ def normalize_kalshi_markets(payload: Any) -> list[dict[str, Any]]:
         )
 
     normalized.sort(key=lambda m: (m["volume_24h"], m["volume"], m["open_interest"], m["yes_prob"]), reverse=True)
-    return normalized
+    # Deduplicate identical normalized Kalshi titles, retaining the highest volume/OI contract.
+    deduped: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    for market in normalized:
+        title_key = _norm_label_key(market["title"])
+        if title_key in seen_titles:
+            continue
+        seen_titles.add(title_key)
+        deduped.append(market)
+    return deduped
 
 
 def _contract_polarity(title: str) -> int:
@@ -599,26 +782,36 @@ def match_cross_venue_markets(
     fee_bps: float = 150.0,
     max_matches: int = 20,
 ) -> list[dict[str, Any]]:
-    """Pair Polymarket and Kalshi contracts by canonicalized title overlap and rank by edge."""
-    candidates: list[tuple[float, int, int]] = []
+    """Pair Polymarket and Kalshi contracts by canonicalized title overlap with quant guards and rank by edge."""
+    candidates: list[tuple[float, float, int, int]] = []
     for p_idx, pm in enumerate(polymarket_markets):
         for k_idx, km in enumerate(kalshi_markets):
             sim = title_similarity(pm["title"], km["title"])
             if sim >= min_score:
-                candidates.append((sim, p_idx, k_idx))
+                k_activity = (
+                    float(km.get("volume_24h") or 0.0)
+                    + float(km.get("volume") or 0.0)
+                    + float(km.get("open_interest") or 0.0)
+                )
+                candidates.append((sim, k_activity, p_idx, k_idx))
 
-    candidates.sort(key=lambda row: row[0], reverse=True)
+    candidates.sort(key=lambda row: (row[0], row[1]), reverse=True)
     used_poly: set[int] = set()
     used_kalshi: set[int] = set()
+    used_kalshi_titles: set[str] = set()
     matches: list[dict[str, Any]] = []
 
-    for sim, p_idx, k_idx in candidates:
+    for sim, _k_act, p_idx, k_idx in candidates:
         if p_idx in used_poly or k_idx in used_kalshi:
+            continue
+        pm = polymarket_markets[p_idx]
+        km = kalshi_markets[k_idx]
+        norm_k_title = _norm_label_key(km["title"])
+        if norm_k_title in used_kalshi_titles:
             continue
         used_poly.add(p_idx)
         used_kalshi.add(k_idx)
-        pm = polymarket_markets[p_idx]
-        km = kalshi_markets[k_idx]
+        used_kalshi_titles.add(norm_k_title)
         inverted = _is_inverted_pair(pm["title"], km["title"])
         k_prob_aligned = round(1.0 - km["yes_prob"], 4) if inverted else km["yes_prob"]
         div = compute_prediction_divergence(

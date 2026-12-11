@@ -17,7 +17,10 @@ from app.quant import (
     annualized_funding_pct,
     build_demo_pack_responses,
     compute_prediction_divergence,
+    contract_structure,
     evaluate_quant_case,
+    has_contract_type_conflict,
+    has_temporal_horizon_conflict,
     kelly_fraction,
     match_cross_venue_markets,
     net_carry_spread,
@@ -289,6 +292,187 @@ def test_cross_venue_fuzzy_title_matching_and_contradiction_penalty() -> None:
     assert matches[0]["net_edge_pp"] == 6.5
 
 
+def test_temporal_horizon_guard_rejects_conflicting_horizons() -> None:
+    # Same year Y with "in Y" vs "before Y" must be rejected
+    assert has_temporal_horizon_conflict(
+        "Will no Fed rate cuts happen in 2027?",
+        "Will the Federal Reserve cut rates before 2027? (Cuts)",
+    )
+    assert (
+        title_similarity(
+            "Will no Fed rate cuts happen in 2027?",
+            "Will the Federal Reserve cut rates before 2027? (Cuts)",
+        )
+        == 0.0
+    )
+    assert (
+        title_similarity(
+            "Will the Fed cut rates during 2027?",
+            "Will the Fed cut rates before 2027?",
+        )
+        == 0.0
+    )
+
+    # Differing target years (2026 vs 2027) must be rejected
+    assert has_temporal_horizon_conflict(
+        "Will the Fed cut rates by Dec 2026?",
+        "Will no Fed rate cuts happen in 2027?",
+    )
+    assert (
+        title_similarity(
+            "Will the Fed cut rates by Dec 2026?",
+            "Will the Fed cut rates in 2027?",
+        )
+        == 0.0
+    )
+
+    # Conflicting specific dates must be rejected
+    assert (
+        title_similarity(
+            "Will the price of Bitcoin be above $46,000 on December 11?",
+            "Bitcoin price on Dec 18, 2026? ($46,000 or above)",
+        )
+        == 0.0
+    )
+
+    # Matching horizon pairs still match cleanly
+    assert not has_temporal_horizon_conflict(
+        "Will the Fed cut rates before 2027?",
+        "Federal Reserve rate cuts before 2027",
+    )
+    assert (
+        title_similarity(
+            "Will the Fed cut rates before 2027?",
+            "Federal Reserve rate cuts before 2027",
+        )
+        >= 0.70
+    )
+
+    poly = [
+        {"id": "p1", "title": "Will no Fed rate cuts happen in 2027?", "yes_prob": 0.605, "liquidity": 200000, "volume_24h": 50000},
+    ]
+    kalshi = [
+        {"ticker": "KXFED-PRE27", "title": "Will the Federal Reserve cut rates before 2027? (Cuts)", "yes_prob": 0.007, "volume": 100000, "open_interest": 50000},
+    ]
+    assert match_cross_venue_markets(poly, kalshi) == []
+
+
+def test_contract_type_guard_rejects_touch_vs_expiry_settlement() -> None:
+    assert contract_structure("Will Bitcoin dip to $45,000 on December 11?") == "touch"
+    assert contract_structure("Will Bitcoin reach $48,000 on December 11?") == "touch"
+    assert contract_structure("Bitcoin price on Dec 11, 2026? ($45,000 or above)") == "expiry"
+    assert contract_structure("Will the price of Bitcoin be above $46,000 on December 11?") == "expiry"
+    assert contract_structure("Will Bitcoin close above $60,000 on Friday?") == "expiry"
+
+    # Touch vs expiry settlement must ALWAYS be rejected
+    assert has_contract_type_conflict(
+        "Will Bitcoin dip to $45,000 on December 11?",
+        "Bitcoin price on Dec 11, 2026? ($45,000 or above)",
+    )
+    assert (
+        title_similarity(
+            "Will Bitcoin dip to $45,000 on December 11?",
+            "Bitcoin price on Dec 11, 2026? ($45,000 or above)",
+        )
+        == 0.0
+    )
+    assert (
+        title_similarity(
+            "Will Bitcoin reach $48,000 on December 11?",
+            "Bitcoin price on Dec 11, 2026? ($48,000 or above)",
+        )
+        == 0.0
+    )
+    assert (
+        title_similarity(
+            "Will Bitcoin drop to $60,000 before Friday?",
+            "Will Bitcoin close above $60,000 on Friday?",
+        )
+        == 0.0
+    )
+    assert (
+        title_similarity(
+            "Will Bitcoin hit $100,000 in December?",
+            "Bitcoin price on Dec 31, 2026? ($100,000 or above)",
+        )
+        == 0.0
+    )
+
+    # Same-structure expiry settlement pairs with matching strike and date MUST match
+    poly = [
+        {"id": "p-above-46", "title": "Will the price of Bitcoin be above $46,000 on December 11?", "yes_prob": 0.985, "liquidity": 300000, "volume_24h": 120000},
+        {"id": "p-dip-45", "title": "Will Bitcoin dip to $45,000 on December 11?", "yes_prob": 0.18, "liquidity": 180000, "volume_24h": 90000},
+        {"id": "p-reach-48", "title": "Will Bitcoin reach $48,000 on December 11?", "yes_prob": 0.115, "liquidity": 160000, "volume_24h": 85000},
+    ]
+    kalshi = [
+        {"ticker": "KXBTCD-46K", "title": "Bitcoin price on Dec 11, 2026? ($46,000 or above)", "yes_prob": 0.755, "volume": 210000, "open_interest": 95000},
+        {"ticker": "KXBTCD-45K", "title": "Bitcoin price on Dec 11, 2026? ($45,000 or above)", "yes_prob": 0.945, "volume": 150000, "open_interest": 80000},
+        {"ticker": "KXBTCD-48K", "title": "Bitcoin price on Dec 11, 2026? ($48,000 or above)", "yes_prob": 0.025, "volume": 120000, "open_interest": 60000},
+    ]
+    matched = match_cross_venue_markets(poly, kalshi)
+    assert len(matched) == 1
+    assert matched[0]["polymarket_id"] == "p-above-46"
+    assert matched[0]["kalshi_ticker"] == "KXBTCD-46K"
+
+
+def test_kalshi_duplicate_labels_deduplicated_and_strikes_distinguished() -> None:
+    raw = {
+        "markets": [
+            {
+                "ticker": "KXBTCD-26DEC1112-T48000",
+                "title": "Bitcoin price on Dec 11, 2026?",
+                "yes_sub_title": "$48,000 or above",
+                "yes_bid_dollars": "0.00",
+                "yes_ask_dollars": "0.01",
+                "volume_fp": "400",
+                "open_interest_fp": "150",
+            },
+            {
+                "ticker": "KXBTCD-26DEC1117-T48000",
+                "title": "Bitcoin price on Dec 11, 2026?",
+                "yes_sub_title": "$48,000 or above",
+                "yes_bid_dollars": "0.02",
+                "yes_ask_dollars": "0.03",
+                "volume_fp": "85000",
+                "open_interest_fp": "42000",
+            },
+            {
+                "ticker": "KXBTCD-26DEC1117-T46000",
+                "title": "Bitcoin price on Dec 11, 2026?",
+                "floor_strike": 46000,
+                "strike_type": "greater",
+                "yes_bid_dollars": "0.75",
+                "yes_ask_dollars": "0.76",
+                "volume_fp": "92000",
+                "open_interest_fp": "51000",
+            },
+        ]
+    }
+    cleaned = normalize_kalshi_markets(raw)
+    assert len(cleaned) == 2
+    by_ticker = {m["ticker"]: m for m in cleaned}
+    # Higher volume/OI contract wins for identical "$48,000 or above" label
+    assert "KXBTCD-26DEC1117-T48000" in by_ticker
+    assert "KXBTCD-26DEC1112-T48000" not in by_ticker
+    assert by_ticker["KXBTCD-26DEC1117-T48000"]["yes_prob"] == 0.025
+    # floor_strike populates distinguishing detail when yes_sub_title is omitted
+    assert "$46,000 or above" in by_ticker["KXBTCD-26DEC1117-T46000"]["title"]
+
+    # Even if raw duplicate-title Kalshi dicts are passed directly to matcher, no duplicate Kalshi labels appear
+    poly = [
+        {"id": "p1", "title": "Will the price of Bitcoin be above $48,000 on December 11?", "yes_prob": 0.01, "liquidity": 50000, "volume_24h": 10000},
+        {"id": "p2", "title": "Will Bitcoin price be above $48,000 on Dec 11?", "yes_prob": 0.03, "liquidity": 40000, "volume_24h": 9000},
+    ]
+    dup_kalshi = [
+        {"ticker": "K-LOW", "title": "Bitcoin price on Dec 11, 2026? ($48,000 or above)", "yes_prob": 0.005, "volume": 100, "open_interest": 20},
+        {"ticker": "K-HIGH", "title": "Bitcoin price on Dec 11, 2026? ($48,000 or above)", "yes_prob": 0.025, "volume": 90000, "open_interest": 40000},
+    ]
+    matched = match_cross_venue_markets(poly, dup_kalshi)
+    assert len(matched) == 1
+    assert matched[0]["kalshi_ticker"] == "K-HIGH"
+    assert matched[0]["kalshi_prob"] == 0.025
+
+
 def test_svg_sanitizer_strips_xss_vectors() -> None:
     malicious = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50" onload="evil()">'
@@ -340,6 +524,7 @@ def test_healthz_and_static_relative_assets_with_no_cache(tmp_path: Path) -> Non
         assert 'href="./b3iq-ui.css"' in html.text
         assert 'href="./styles.css"' in html.text
         assert 'src="./app.js"' in html.text
+        assert '<caption id="caption-spreads" class="sr-only">' in html.text
 
         kit_css = client.get("/b3iq-ui.css")
         assert kit_css.status_code == 200
@@ -363,6 +548,8 @@ def test_healthz_and_static_relative_assets_with_no_cache(tmp_path: Path) -> Non
         assert js.status_code == 200
         assert "./api/scan" in js.text
         assert "./api/briefs" in js.text
+        assert "fmtDurationMs" in js.text
+        assert "maxAbs: 30" in js.text
 
 
 def test_live_scan_persists_snapshots_and_computes_drift(tmp_path: Path) -> None:

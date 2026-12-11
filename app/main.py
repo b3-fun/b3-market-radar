@@ -259,6 +259,15 @@ def create_app(
                 key=lambda m: (m["volume_24h"], m["volume"], m["open_interest"], m["yes_prob"]),
                 reverse=True,
             )
+            deduped_k: list[dict[str, Any]] = []
+            seen_k_titles: set[str] = set()
+            for m in kalshi_markets:
+                tkey = " ".join(str(m.get("title") or "").strip().lower().split())
+                if tkey in seen_k_titles:
+                    continue
+                seen_k_titles.add(tkey)
+                deduped_k.append(m)
+            kalshi_markets = deduped_k
 
             seen_p = {m["id"] for m in poly_markets}
             for payload in extra_poly_raw:
