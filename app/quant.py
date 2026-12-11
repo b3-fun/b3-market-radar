@@ -852,18 +852,18 @@ def build_funding_vs_yield_svg(
 
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" role="img" aria-label="Hyperliquid Annualized Funding APR vs Morpho USDC APY">',
-        f'<rect x="0" y="0" width="{width}" height="{height}" rx="6" fill="#0b0f1e"/>',
-        '<text x="16" y="22" fill="#9496a8" font-size="11" font-family="ui-monospace, SFMono-Regular, monospace" letter-spacing="0.06em">HYPERLIQUID FUNDING APR (%) VS MORPHO USDC BENCHMARK</text>',
-        f'<line x1="{zero_x:.1f}" y1="{top_pad - 6}" x2="{zero_x:.1f}" y2="{height - bottom_pad}" stroke="#535c89" stroke-width="1"/>',
+        f'<rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="8" fill="#fafafa" stroke="#e4e4e7"/>',
+        '<text x="16" y="22" fill="#71717a" font-size="10.5" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace" letter-spacing="0.06em">HYPERLIQUID FUNDING APR (%) VS MORPHO USDC BENCHMARK</text>',
+        f'<line x1="{zero_x:.1f}" y1="{top_pad - 6}" x2="{zero_x:.1f}" y2="{height - bottom_pad}" stroke="#d4d4d8" stroke-width="1"/>',
     ]
 
     if morpho_benchmark_apy_pct is not None:
         bx = x_for(morpho_benchmark_apy_pct)
         parts.append(
-            f'<line x1="{bx:.1f}" y1="{top_pad - 6}" x2="{bx:.1f}" y2="{height - bottom_pad}" stroke="#2450ff" stroke-width="1.5" stroke-dasharray="4 3"/>'
+            f'<line x1="{bx:.1f}" y1="{top_pad - 6}" x2="{bx:.1f}" y2="{height - bottom_pad}" stroke="#006f31" stroke-width="1.5" stroke-dasharray="4 3"/>'
         )
         parts.append(
-            f'<text x="{min(bx + 4, chart_right - 90):.1f}" y="{height - 8}" fill="#6e8dff" font-size="10" font-family="ui-monospace, SFMono-Regular, monospace">MORPHO {morpho_benchmark_apy_pct:.2f}%</text>'
+            f'<text x="{min(bx + 4, chart_right - 90):.1f}" y="{height - 8}" fill="#006f31" font-size="10" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">MORPHO {morpho_benchmark_apy_pct:.2f}%</text>'
         )
 
     for idx, row in enumerate(top):
@@ -872,19 +872,19 @@ def build_funding_vs_yield_svg(
         bar_x = x_for(apr)
         rect_x = min(zero_x, bar_x)
         rect_w = max(2.0, abs(bar_x - zero_x))
-        bar_fill = "#2450ff" if apr >= 0 else "#d4556a"
+        bar_fill = "#306aff" if apr >= 0 else "#e11d48"
         parts.append(
-            f'<text x="{label_x}" y="{y + 15}" text-anchor="end" fill="#d9d9d9" font-size="11" font-family="ui-monospace, SFMono-Regular, monospace">{html_escape(row["coin"])}</text>'
+            f'<text x="{label_x}" y="{y + 15}" text-anchor="end" fill="#3f3f46" font-size="11" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">{html_escape(row["coin"])}</text>'
         )
         parts.append(
-            f'<rect x="{rect_x:.1f}" y="{y + 4}" width="{rect_w:.1f}" height="15" rx="2" fill="{bar_fill}"/>'
+            f'<rect x="{rect_x:.1f}" y="{y + 4}" width="{rect_w:.1f}" height="15" rx="3" fill="{bar_fill}"/>'
         )
         parts.append(
-            f'<text x="{chart_right + 8}" y="{y + 15}" fill="#d9d9d9" font-size="11" font-family="ui-monospace, SFMono-Regular, monospace">{apr:+.1f}%</text>'
+            f'<text x="{chart_right + 8}" y="{y + 15}" fill="#111114" font-size="11" font-weight="600" font-family="ui-monospace, SFMono-Regular, monospace">{apr:+.1f}%</text>'
         )
 
     parts.append(
-        f'<text x="{zero_x:.1f}" y="{height - 8}" text-anchor="middle" fill="#6b6d77" font-size="10" font-family="ui-monospace, SFMono-Regular, monospace">0%</text>'
+        f'<text x="{zero_x:.1f}" y="{height - 8}" text-anchor="middle" fill="#71717a" font-size="10" font-family="ui-monospace, SFMono-Regular, monospace">0%</text>'
     )
     parts.append("</svg>")
     return sanitize_svg("".join(parts))
@@ -1048,19 +1048,19 @@ if chart_items:
     max_v = max(10.0, max(abs(x[1]) for x in chart_items)) * 1.15
     svg = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {{w}} {{h}}" role="img" aria-label="Quantitative Market Chart">',
-        f'<rect x="0" y="0" width="{{w}}" height="{{h}}" rx="6" fill="#0b0f1e"/>',
-        f'<text x="16" y="24" fill="#9496a8" font-size="11" font-family="ui-monospace, monospace" letter-spacing="0.05em">{{chart_title}}</text>',
-        f'<line x1="{{mid:.1f}}" y1="36" x2="{{mid:.1f}}" y2="{{h - 18}}" stroke="#535c89" stroke-width="1"/>',
+        f'<rect x="0.5" y="0.5" width="{{w - 1}}" height="{{h - 1}}" rx="8" fill="#fafafa" stroke="#e4e4e7"/>',
+        f'<text x="16" y="24" fill="#71717a" font-size="10.5" font-weight="600" font-family="ui-monospace, monospace" letter-spacing="0.05em">{{chart_title}}</text>',
+        f'<line x1="{{mid:.1f}}" y1="36" x2="{{mid:.1f}}" y2="{{h - 18}}" stroke="#d4d4d8" stroke-width="1"/>',
     ]
     for i, (lbl, val, txt) in enumerate(chart_items):
         y = 42 + i * row_h
         x = mid + (val / max_v) * ((right - left) / 2.0)
         rx = min(mid, x)
         rw = max(2.0, abs(x - mid))
-        color = "#2450ff" if val >= 0 else "#d4556a"
-        svg.append(f'<text x="{{left - 10}}" y="{{y + 15}}" text-anchor="end" fill="#d9d9d9" font-size="11" font-family="ui-monospace, monospace">{{escape(lbl)}}</text>')
-        svg.append(f'<rect x="{{rx:.1f}}" y="{{y + 4}}" width="{{rw:.1f}}" height="16" rx="2" fill="{{color}}"/>')
-        svg.append(f'<text x="{{right + 10}}" y="{{y + 15}}" fill="#d9d9d9" font-size="11" font-family="ui-monospace, monospace">{{escape(txt)}}</text>')
+        color = "#306aff" if val >= 0 else "#e11d48"
+        svg.append(f'<text x="{{left - 10}}" y="{{y + 15}}" text-anchor="end" fill="#3f3f46" font-size="11" font-weight="600" font-family="ui-monospace, monospace">{{escape(lbl)}}</text>')
+        svg.append(f'<rect x="{{rx:.1f}}" y="{{y + 4}}" width="{{rw:.1f}}" height="16" rx="3" fill="{{color}}"/>')
+        svg.append(f'<text x="{{right + 10}}" y="{{y + 15}}" fill="#111114" font-size="11" font-weight="600" font-family="ui-monospace, monospace">{{escape(txt)}}</text>')
     svg.append("</svg>")
     print("<<SVG_START>>")
     print("".join(svg))

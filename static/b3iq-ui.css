@@ -1,0 +1,378 @@
+/* ============================================================================
+   B3IQ App UI Kit (v3/v4) — Shared Design System for B3IQ Open-Source Agents
+   Directly derived from b3-fun/b3iq frontend-platform tokens:
+     - src/styles/app-colors.css   (Figma "B3IQ - App Design" zinc greys)
+     - src/styles/hp4-tokens.css   (brand #306aff, status scales, elevation)
+     - src/styles/hp4-controls.css (brand & raised buttons, motion curves)
+     - src/components/app-kit/pill.css (tinted 22px status pills)
+     - src/dashboard/components/overview/overview.css (OvCard, OvPanelHead)
+   ============================================================================ */
+
+@import url("https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap");
+
+:root {
+  /* Zinc greys — App Design file */
+  --app-gray-50: #fafafa;
+  --app-gray-100: #f4f4f5;
+  --app-gray-150: #ececee;
+  --app-gray-200: #e4e4e7;
+  --app-gray-300: #d4d4d8;
+  --app-gray-400: #a1a1aa;
+  --app-gray-500: #71717a;
+  --app-gray-700: #3f3f46;
+  --app-gray-800: #27272a;
+  --app-gray-850: #202023;
+
+  --app-pbg: #ffffff;
+  --app-sbg: var(--app-gray-50);
+  --app-tbg: var(--app-gray-100);
+  --app-tbg-hover: var(--app-gray-150);
+  --app-alpha-gray: rgb(10 10 10 / 0.07);
+  --app-hover: rgb(9 9 11 / 0.035);
+  --app-pborder: rgb(12 10 9 / 0.12);
+  --app-sborder: rgb(12 10 9 / 0.07);
+  --app-ptext: var(--app-gray-700);
+  --app-stext: var(--app-gray-500);
+  --app-ttext: var(--app-gray-400);
+  --app-alpha-black-05: rgb(9 9 11 / 0.05);
+  --app-alpha-black-10: rgb(9 9 11 / 0.1);
+  --app-raised-bg: #ffffff;
+  --app-raised: 0 0 0 1px var(--app-sborder), 0 1px 2px rgb(32 32 35 / 0.08);
+  --app-track: var(--app-alpha-black-05);
+
+  /* hp4 v4 tokens */
+  --hp4-bg: var(--app-tbg);
+  --hp4-surface: var(--app-pbg);
+  --hp4-surface-2: var(--app-sbg);
+  --hp4-surface-3: var(--app-gray-150);
+  --hp4-ink: #111114;
+  --hp4-ink-2: #5f5f67;
+  --hp4-ink-3: #8a8a92;
+  --hp4-line: #e6e6e9;
+  --hp4-line-strong: #d4d4d9;
+
+  /* Brand scale */
+  --hp4-brand-50: #e8f3ff;
+  --hp4-brand-100: #d5ebff;
+  --hp4-brand-200: #b3d6ff;
+  --hp4-brand-300: #86baff;
+  --hp4-brand-400: #5693ff;
+  --hp4-brand-500: #306aff;
+  --hp4-brand-600: #0c3eff;
+  --hp4-brand-700: #0030ff;
+  --hp4-brand-800: #052ecd;
+  --hp4-accent: #306aff;
+  --hp4-accent-strong: #0c3eff;
+  --hp4-accent-soft: #e8f3ff;
+  --hp4-accent-ink: #ffffff;
+  --hp4-accent-text: #0c3eff;
+
+  /* Status scales */
+  --hp4-green-300: #6ceca3;
+  --hp4-live: #00c85a;
+  --hp4-live-soft: rgb(137 242 182 / 0.28);
+  --hp4-live-line: var(--hp4-green-300);
+  --hp4-live-text: #006f31;
+
+  --hp4-yellow-300: #ffd666;
+  --hp4-warm: #ffb800;
+  --hp4-warm-soft: rgb(255 222 128 / 0.3);
+  --hp4-warm-line: var(--hp4-yellow-300);
+  --hp4-warm-text: #805400;
+
+  --hp4-red-300: #ff9aa6;
+  --hp4-red-500: #ff354c;
+  --hp4-danger: #bd1530;
+  --hp4-danger-soft: rgb(255 177 186 / 0.3);
+  --hp4-danger-line: var(--hp4-red-300);
+
+  /* Elevations (outside 1px ring + layered warm-black drop) */
+  --hp4-elevation-xs: 0 1px 2px rgb(12 10 9 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.15);
+  --hp4-elevation-sm: 0 8px 4px -3px rgb(12 10 9 / 0.01), 0 4px 4px -2px rgb(12 10 9 / 0.02), 0 2px 2px -1px rgb(12 10 9 / 0.04), 0 1px 2px -0.5px rgb(12 10 9 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.15);
+  --hp4-elevation-lg: 0 19px 8px -3px rgb(12 10 9 / 0.01), 0 11px 6px -2px rgb(12 10 9 / 0.02), 0 5px 5px -1px rgb(12 10 9 / 0.03), 0 1px 3px rgb(12 10 9 / 0.04);
+  --ov-card: var(--app-pbg);
+  --ov-panel: var(--app-sbg);
+  --ov-card-shadow: 0 0 0 1px var(--app-sborder), var(--hp4-elevation-sm);
+  --ov-panel-ring: 0 0 0 1px var(--app-sborder);
+
+  /* Typography & motion */
+  --b3-font-sans: "Manrope", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --b3-font-mono: "Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  --hp4-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --hp4-duration-press: 120ms;
+  --hp4-duration-hover: 180ms;
+
+  /* Universal compatibility aliases for app stylesheets */
+  --font-sans: var(--b3-font-sans);
+  --font-display: var(--b3-font-sans);
+  --font-mono: var(--b3-font-mono);
+  --bg: var(--app-tbg);
+  --bg-page: var(--app-tbg);
+  --bg-canvas: var(--app-tbg);
+  --bg-rail: var(--app-tbg);
+  --bg-sidebar: var(--app-tbg);
+  --bg-surface: var(--app-pbg);
+  --bg-card: var(--app-pbg);
+  --bg-panel: var(--app-pbg);
+  --bg-elevated: var(--app-sbg);
+  --bg-subtle: var(--app-sbg);
+  --bg-muted: var(--app-tbg-hover);
+  --bg-inset: var(--app-sbg);
+  --bg-input: rgb(9 9 11 / 0.035);
+  --surface: var(--app-pbg);
+  --surface-2: var(--app-sbg);
+  --surface-subtle: var(--app-sbg);
+  --surface-raised: var(--app-pbg);
+  --surface-sunken: var(--app-tbg-hover);
+  --ink: var(--hp4-ink);
+  --ink-primary: var(--hp4-ink);
+  --ink-secondary: var(--app-ptext);
+  --ink-muted: var(--app-stext);
+  --ink-faint: var(--app-ttext);
+  --text: var(--hp4-ink);
+  --text-primary: var(--hp4-ink);
+  --text-secondary: var(--app-ptext);
+  --text-muted: var(--app-stext);
+  --text-subtle: var(--app-stext);
+  --text-faint: var(--app-ttext);
+  --border: var(--hp4-line);
+  --border-subtle: var(--app-sborder);
+  --border-strong: var(--app-pborder);
+  --line: var(--hp4-line);
+  --accent: var(--hp4-accent);
+  --accent-hover: var(--hp4-accent-strong);
+  --accent-soft: var(--hp4-accent-soft);
+  --b3-blue: var(--hp4-accent);
+  --b3-blue-hover: var(--hp4-accent-strong);
+  --b3-blue-soft: var(--hp4-accent-soft);
+  --b3-navy: #111114;
+  --success: var(--hp4-live-text);
+  --status-pass: var(--hp4-live-text);
+  --status-warn: var(--hp4-warm-text);
+  --status-fail: var(--hp4-danger);
+  --danger: var(--hp4-danger);
+  --shadow-sm: var(--ov-card-shadow);
+  --shadow-card: var(--ov-card-shadow);
+  --shadow-module: var(--ov-card-shadow);
+  --radius-outer: 12px;
+  --radius-card: 12px;
+  --radius-inner: 8px;
+
+  color-scheme: light;
+}
+
+/* Official B3IQ Dark Zinc Theme (matches app-colors.css dark tokens) */
+:root[data-theme="dark"],
+[data-theme="dark"] {
+  --app-gray-50: #141518;
+  --app-gray-100: #1b1c20;
+  --app-gray-150: #1f2024;
+  --app-gray-200: #232428;
+  --app-gray-300: #34353a;
+  --app-gray-400: #86878d;
+  --app-gray-500: #a2a6ae;
+  --app-gray-700: #eeeef0;
+  --app-gray-800: #eeeef0;
+  --app-gray-850: #eeeef0;
+
+  --app-pbg: #232428;
+  --app-sbg: #1b1c20;
+  --app-tbg: #141518;
+  --app-tbg-hover: #1f2024;
+  --app-alpha-gray: rgb(255 255 255 / 0.07);
+  --app-hover: rgb(255 255 255 / 0.05);
+  --app-pborder: rgb(255 255 255 / 0.12);
+  --app-sborder: rgb(255 255 255 / 0.08);
+  --app-ptext: #eeeef0;
+  --app-stext: #a2a6ae;
+  --app-ttext: #86878d;
+  --app-raised-bg: #232428;
+  --app-raised: 0 0 0 1px #34353a, inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.45);
+  --app-track: rgb(255 255 255 / 0.05);
+
+  --hp4-bg: #141518;
+  --hp4-surface: #232428;
+  --hp4-surface-2: #1b1c20;
+  --hp4-surface-3: #2a2b30;
+  --hp4-ink: #f4f4f6;
+  --hp4-ink-2: #a2a6ae;
+  --hp4-ink-3: #86878d;
+  --hp4-line: rgb(255 255 255 / 0.09);
+  --hp4-line-strong: rgb(255 255 255 / 0.16);
+  --hp4-accent: #4c82ff;
+  --hp4-accent-strong: #306aff;
+  --hp4-accent-soft: rgb(48 106 255 / 0.18);
+  --hp4-accent-text: #86baff;
+  --hp4-live-text: #4ade80;
+  --hp4-live-soft: rgb(0 200 90 / 0.16);
+  --hp4-live-line: rgb(0 200 90 / 0.35);
+  --hp4-warm-text: #fcd34d;
+  --hp4-warm-soft: rgb(255 184 0 / 0.16);
+  --hp4-warm-line: rgb(255 184 0 / 0.35);
+  --hp4-danger: #ff687b;
+  --hp4-danger-soft: rgb(255 53 76 / 0.16);
+  --hp4-danger-line: rgb(255 53 76 / 0.35);
+
+  --ov-card: #232428;
+  --ov-panel: #1b1c20;
+  --ov-card-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.4);
+  --bg-input: rgb(255 255 255 / 0.045);
+
+  color-scheme: dark;
+}
+
+/* Global safety & typography baseline */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--app-tbg);
+  color: var(--hp4-ink);
+  font-family: var(--b3-font-sans);
+  font-size: 14px;
+  line-height: 1.48;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+code, pre, kbd, .mono, .tabular-nums {
+  font-family: var(--b3-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Shared B3IQ v3/v4 Primitives (OvCard, OvPanelHead, Buttons, Pills, Inputs) */
+.b3-card {
+  background: var(--ov-card);
+  border-radius: 12px;
+  border: 0;
+  box-shadow: var(--ov-card-shadow);
+}
+
+.b3-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--ov-panel);
+  border-radius: 8px;
+  box-shadow: var(--ov-panel-ring);
+}
+
+.b3-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  font-family: var(--b3-font-sans);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+  transition: transform var(--hp4-duration-press) var(--hp4-ease),
+              background-color var(--hp4-duration-hover) ease,
+              box-shadow var(--hp4-duration-hover) ease,
+              color var(--hp4-duration-hover) ease;
+}
+.b3-btn:active:not(:disabled) { transform: scale(0.98); }
+.b3-btn:disabled { opacity: 0.48; cursor: not-allowed; }
+.b3-btn:focus-visible { outline: 2px solid var(--hp4-accent); outline-offset: 2px; }
+
+.b3-btn-brand {
+  background: var(--hp4-accent);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 1px 2px rgb(47 67 255 / 0.22);
+}
+.b3-btn-brand:hover:not(:disabled) { background: var(--hp4-accent-strong); }
+
+.b3-btn-raised {
+  background: var(--app-raised-bg);
+  color: var(--hp4-ink);
+  box-shadow: 0 0 0 1px var(--app-sborder), var(--hp4-elevation-sm);
+}
+.b3-btn-raised:hover:not(:disabled) { background: var(--app-sbg); }
+
+.b3-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--app-stext);
+  background: linear-gradient(180deg, rgb(228 228 231 / 0.3), rgb(212 212 216 / 0.3)), var(--app-pbg);
+  box-shadow: inset 0 0 0 1px var(--app-pborder), inset 0 2px 0 rgb(255 255 255 / 0.15), inset 0 -1px 0 rgb(9 9 11 / 0.05);
+}
+.b3-pill[data-tone="brand"] {
+  color: var(--hp4-accent-text);
+  background: linear-gradient(180deg, rgb(179 214 255 / 0.3), rgb(134 186 255 / 0.3)), var(--app-pbg);
+  box-shadow: inset 0 0 0 1px var(--hp4-brand-300);
+}
+.b3-pill[data-tone="success"] {
+  color: var(--hp4-live-text);
+  background: linear-gradient(180deg, rgb(166 247 200 / 0.3), rgb(108 236 163 / 0.3)), var(--app-pbg);
+  box-shadow: inset 0 0 0 1px var(--hp4-live-line);
+}
+.b3-pill[data-tone="warning"] {
+  color: var(--hp4-warm-text);
+  background: linear-gradient(180deg, rgb(255 229 153 / 0.3), rgb(255 214 102 / 0.3)), var(--app-pbg);
+  box-shadow: inset 0 0 0 1px var(--hp4-warm-line);
+}
+.b3-pill[data-tone="error"] {
+  color: var(--hp4-danger);
+  background: linear-gradient(180deg, rgb(255 199 206 / 0.3), rgb(255 154 166 / 0.3)), var(--app-pbg);
+  box-shadow: inset 0 0 0 1px var(--hp4-danger-line);
+}
+.b3-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--hp4-live);
+  box-shadow: 0 0 0 2px var(--hp4-live-soft);
+  flex-shrink: 0;
+}
+
+/* Sunken input well (exact B3IQ v3/v4 dashboard input) */
+.b3-input, input[type="text"], input[type="url"], input[type="search"], textarea, select {
+  font-family: var(--b3-font-sans);
+}
+.b3-sunken {
+  background: var(--bg-input);
+  border: 1px solid var(--app-sborder);
+  box-shadow: inset 0 1px 2px rgb(9 9 11 / 0.045);
+  border-radius: 8px;
+  color: var(--hp4-ink);
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+.b3-sunken:focus {
+  outline: none;
+  background: var(--app-pbg);
+  border-color: var(--hp4-accent);
+  box-shadow: 0 0 0 3px rgb(48 106 255 / 0.16);
+}
+
+/* Shared B3IQ Brand Mark lockup */
+.b3-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--hp4-accent);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 1px 2px rgb(47 67 255 / 0.24);
+  flex-shrink: 0;
+}

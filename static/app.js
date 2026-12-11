@@ -72,6 +72,33 @@
     }
     const cleanRoot = cloneNode(root);
     if (cleanRoot) {
+      const isDark = document.documentElement.dataset.theme === "dark";
+      const darkBg = new Set(["#0b0f1e", "#0d1328", "#11172f", "#0b1020"]);
+      cleanRoot.querySelectorAll("*").forEach((el) => {
+        const fill = (el.getAttribute("fill") || "").trim().toLowerCase();
+        const stroke = (el.getAttribute("stroke") || "").trim().toLowerCase();
+        if (!isDark && darkBg.has(fill)) {
+          el.setAttribute("fill", "#fafafa");
+          if (!el.getAttribute("stroke")) el.setAttribute("stroke", "#e4e4e7");
+        } else if (!isDark && (fill === "#d9d9d9" || fill === "#ffffff")) {
+          el.setAttribute("fill", "#111114");
+        } else if (!isDark && fill === "#9496a8") {
+          el.setAttribute("fill", "#71717a");
+        } else if (!isDark && stroke === "#535c89") {
+          el.setAttribute("stroke", "#d4d4d8");
+        } else if (isDark && (fill === "#fafafa" || darkBg.has(fill))) {
+          if (el.tagName.toLowerCase() === "rect") {
+            el.setAttribute("fill", "#1b1c20");
+            el.setAttribute("stroke", "#34353a");
+          }
+        } else if (isDark && fill === "#111114") {
+          el.setAttribute("fill", "#f4f4f6");
+        } else if (isDark && (fill === "#3f3f46" || fill === "#52525b")) {
+          el.setAttribute("fill", "#a2a6ae");
+        } else if (isDark && stroke === "#d4d4d8") {
+          el.setAttribute("stroke", "#34353a");
+        }
+      });
       container.appendChild(cleanRoot);
     }
   }
@@ -224,35 +251,34 @@
     $("alert-banner").hidden = true;
   }
 
-  // ---------- Color Scheme Toggle (Modern Web Guidance) ----------
-
-  function currentSystemScheme() {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  }
+  // ---------- Color Scheme Toggle (B3IQ Light Zinc default + Dark Zinc toggle) ----------
 
   function applySchemeMeta(scheme) {
+    const theme = scheme === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
     const meta = document.querySelector('meta[name="color-scheme"]');
-    if (meta) meta.content = scheme || "light dark";
+    if (meta) meta.content = theme;
   }
 
   function toggleTheme() {
-    let stored = null;
-    try { stored = localStorage.getItem(SCHEME_KEY); } catch (_) {}
-    const system = currentSystemScheme();
-    const rendered = stored || system;
+    const rendered = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
     const target = rendered === "dark" ? "light" : "dark";
-    if (target === system) {
-      try { localStorage.removeItem(SCHEME_KEY); } catch (_) {}
-      applySchemeMeta("light dark");
-    } else {
-      try { localStorage.setItem(SCHEME_KEY, target); } catch (_) {}
-      applySchemeMeta(target);
+    try { localStorage.setItem(SCHEME_KEY, target); } catch (_) {}
+    applySchemeMeta(target);
+    if (state.snapshot) {
+      renderFundingView(state.snapshot, $("funding-filter").value);
+    }
+    if (state.activeBrief?.chart_svg) {
+      renderSafeSvg($("brief-chart-slot"), state.activeBrief.chart_svg);
+    }
+    if (state.drift.length >= 2) {
+      renderDriftSvg(state.drift);
     }
   }
 
   window.addEventListener("storage", (event) => {
     if (event.key === SCHEME_KEY) {
-      applySchemeMeta(event.newValue || "light dark");
+      applySchemeMeta(event.newValue || "light");
     }
   });
 
@@ -888,15 +914,23 @@
     const ptsFunding = fundingVals.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
     const ptsMorpho = morphoVals.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
 
+    const isDark = document.documentElement.dataset.theme === "dark";
+    const bgFill = isDark ? "#1b1c20" : "#fafafa";
+    const bgStroke = isDark ? "#34353a" : "#e4e4e7";
+    const labelFill = isDark ? "#a2a6ae" : "#71717a";
+    const gridStroke = isDark ? "#34353a" : "#d4d4d8";
+    const hlStroke = isDark ? "#4c82ff" : "#306aff";
+    const morphoStroke = isDark ? "#4ade80" : "#00c85a";
+
     const svg = [
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="Historical Funding and Morpho APY Drift">`,
-      `<rect x="0" y="0" width="${w}" height="${h}" rx="6" fill="#0b0f1e"/>`,
-      `<text x="14" y="17" fill="#9496a8" font-size="10" font-family="ui-monospace, monospace">PEAK HL FUNDING APR (BLUE) VS MORPHO USDC APY (GREEN)</text>`,
-      `<line x1="${padL}" y1="${yOf(0).toFixed(1)}" x2="${w - padR}" y2="${yOf(0).toFixed(1)}" stroke="#535c89" stroke-width="1" stroke-dasharray="3 3"/>`,
-      `<polyline fill="none" stroke="#2450ff" stroke-width="2" points="${ptsFunding}"/>`,
-      `<polyline fill="none" stroke="#3ecf8e" stroke-width="2" points="${ptsMorpho}"/>`,
-      `<text x="6" y="${padT + 4}" fill="#9496a8" font-size="10" font-family="ui-monospace, monospace">${maxV.toFixed(0)}%</text>`,
-      `<text x="6" y="${h - padB}" fill="#9496a8" font-size="10" font-family="ui-monospace, monospace">${minV.toFixed(0)}%</text>`,
+      `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="8" fill="${bgFill}" stroke="${bgStroke}"/>`,
+      `<text x="14" y="17" fill="${labelFill}" font-size="10" font-weight="600" font-family="ui-monospace, monospace">PEAK HL FUNDING APR (BLUE) VS MORPHO USDC APY (GREEN)</text>`,
+      `<line x1="${padL}" y1="${yOf(0).toFixed(1)}" x2="${w - padR}" y2="${yOf(0).toFixed(1)}" stroke="${gridStroke}" stroke-width="1" stroke-dasharray="3 3"/>`,
+      `<polyline fill="none" stroke="${hlStroke}" stroke-width="2" points="${ptsFunding}"/>`,
+      `<polyline fill="none" stroke="${morphoStroke}" stroke-width="2" points="${ptsMorpho}"/>`,
+      `<text x="6" y="${padT + 4}" fill="${labelFill}" font-size="10" font-family="ui-monospace, monospace">${maxV.toFixed(0)}%</text>`,
+      `<text x="6" y="${h - padB}" fill="${labelFill}" font-size="10" font-family="ui-monospace, monospace">${minV.toFixed(0)}%</text>`,
       `</svg>`,
     ].join("");
     renderSafeSvg(slot, svg);

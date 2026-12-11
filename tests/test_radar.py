@@ -337,8 +337,13 @@ def test_healthz_and_static_relative_assets_with_no_cache(tmp_path: Path) -> Non
         html = client.get("/")
         assert html.status_code == 200
         assert html.headers["cache-control"] == "private, no-cache"
+        assert 'href="./b3iq-ui.css"' in html.text
         assert 'href="./styles.css"' in html.text
         assert 'src="./app.js"' in html.text
+
+        kit_css = client.get("/b3iq-ui.css")
+        assert kit_css.status_code == 200
+        assert "text/css" in kit_css.headers["content-type"]
 
         css = client.get("/styles.css")
         assert css.status_code == 200

@@ -421,15 +421,19 @@ def create_app(
 
     @app.get("/")
     async def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+        return FileResponse(STATIC_DIR / "index.html", media_type="text/html; charset=utf-8")
+
+    @app.get("/b3iq-ui.css")
+    async def b3iq_ui_css() -> FileResponse:
+        return FileResponse(STATIC_DIR / "b3iq-ui.css", media_type="text/css; charset=utf-8")
 
     @app.get("/styles.css")
     async def styles_css() -> FileResponse:
-        return FileResponse(STATIC_DIR / "styles.css", media_type="text/css")
+        return FileResponse(STATIC_DIR / "styles.css", media_type="text/css; charset=utf-8")
 
     @app.get("/app.js")
     async def app_js() -> FileResponse:
-        return FileResponse(STATIC_DIR / "app.js", media_type="application/javascript")
+        return FileResponse(STATIC_DIR / "app.js", media_type="application/javascript; charset=utf-8")
 
     return app
 
