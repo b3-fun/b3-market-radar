@@ -344,14 +344,42 @@ def contract_structure(title: str) -> str:
     return "neutral"
 
 
+_RANGE_BOUNDS_RE = re.compile(
+    r"(?:between\s+\$?([\d,]+(?:\.\d+)?)\s+and\s+\$?([\d,]+(?:\.\d+)?)|\(\$?([\d,]+(?:\.\d+)?)\s*(?:to|-|–)\s*\$?([\d,]+(?:\.\d+)?)\))",
+    re.IGNORECASE,
+)
+
+
+def _extract_range_bounds(title: str) -> tuple[float, float] | None:
+    m = _RANGE_BOUNDS_RE.search(title)
+    if not m:
+        return None
+    lo_s = m.group(1) or m.group(3)
+    hi_s = m.group(2) or m.group(4)
+    if not lo_s or not hi_s:
+        return None
+    try:
+        lo, hi = float(lo_s.replace(",", "")), float(hi_s.replace(",", ""))
+        return (min(lo, hi), max(lo, hi))
+    except ValueError:
+        return None
+
+
 def has_contract_type_conflict(title_a: str, title_b: str) -> bool:
-    """Reject pairing incompatible payoff structures (one-touch vs expiry, or narrow range buckets vs single-sided/touch)."""
+    """Reject pairing incompatible payoff structures (one-touch vs expiry, range vs threshold, or mismatched range widths)."""
     kind_a = contract_structure(title_a)
     kind_b = contract_structure(title_b)
     if {kind_a, kind_b} == {"touch", "expiry"}:
         return True
-    if "range" in (kind_a, kind_b) and kind_a != kind_b:
-        return True
+    if "range" in (kind_a, kind_b):
+        if kind_a != kind_b:
+            return True
+        ba, bb = _extract_range_bounds(title_a), _extract_range_bounds(title_b)
+        if ba and bb:
+            wa, wb = max(1.0, ba[1] - ba[0]), max(1.0, bb[1] - bb[0])
+            # Reject pairing ranges whose lower/upper bounds or bucket widths differ meaningfully (e.g. $2k vs $500 bucket)
+            if abs(ba[0] - bb[0]) > 1.0 or abs(ba[1] - bb[1]) > 5.0 or max(wa / wb, wb / wa) > 1.15:
+                return True
     if kind_a == "touch" and kind_b == "touch":
         a_down, a_up = bool(_TOUCH_DOWN_RE.search(title_a)), bool(_TOUCH_UP_RE.search(title_a))
         b_down, b_up = bool(_TOUCH_DOWN_RE.search(title_b)), bool(_TOUCH_UP_RE.search(title_b))
