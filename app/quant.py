@@ -571,6 +571,26 @@ def normalize_kalshi_markets(payload: Any) -> list[dict[str, Any]]:
     return normalized
 
 
+def _contract_polarity(title: str) -> int:
+    """Return -1 for downward/negated framing ('dip to', 'below', 'under', 'no ...'), +1 otherwise."""
+    t = title.lower()
+    if re.search(r"\b(dip\s+to|drop\s+to|fall\s+to|fall\s+below|below|under|less\s+than|at\s+most|no\s+\w+\s+cuts?|not\s+cut|won'?t|will\s+not)\b", t):
+        return -1
+    if re.search(r"\b(or\s+above|above|over|at\s+least|exceed|more\s+than|reach|hit)\b", t):
+        return 1
+    return 0
+
+
+def _is_inverted_pair(poly_title: str, kalshi_title: str) -> bool:
+    p_pol = _contract_polarity(poly_title)
+    k_pol = _contract_polarity(kalshi_title)
+    if p_pol != 0 and k_pol != 0 and p_pol != k_pol:
+        return True
+    p_neg = bool(re.search(r"\b(no\s+fed|no\s+rate|will\s+no\b|will\s+not\b|won'?t)\b", poly_title.lower()))
+    k_neg = bool(re.search(r"\b(no\s+fed|no\s+rate|will\s+no\b|will\s+not\b|won'?t)\b", kalshi_title.lower()))
+    return p_neg != k_neg
+
+
 def match_cross_venue_markets(
     polymarket_markets: list[dict[str, Any]],
     kalshi_markets: list[dict[str, Any]],
@@ -599,13 +619,16 @@ def match_cross_venue_markets(
         used_kalshi.add(k_idx)
         pm = polymarket_markets[p_idx]
         km = kalshi_markets[k_idx]
+        inverted = _is_inverted_pair(pm["title"], km["title"])
+        k_prob_aligned = round(1.0 - km["yes_prob"], 4) if inverted else km["yes_prob"]
         div = compute_prediction_divergence(
             pm["yes_prob"],
-            km["yes_prob"],
+            k_prob_aligned,
             polymarket_liquidity=pm.get("liquidity") or pm.get("volume_24h") or 0.0,
             kalshi_volume=km.get("open_interest") or km.get("volume") or 0.0,
             fee_bps=fee_bps,
         )
+        kalshi_label = f"{km['title']} [NO leg]" if inverted else km["title"]
         matches.append(
             {
                 "match_score": round(sim, 3),
@@ -616,11 +639,12 @@ def match_cross_venue_markets(
                 "polymarket_liquidity": pm.get("liquidity", 0.0),
                 "polymarket_volume_24h": pm.get("volume_24h", 0.0),
                 "kalshi_ticker": km["ticker"],
-                "kalshi_title": km["title"],
+                "kalshi_title": kalshi_label,
                 "kalshi_url": km.get("url"),
                 "kalshi_prob": div["kalshi_prob"],
                 "kalshi_volume": km.get("volume", 0.0),
                 "kalshi_open_interest": km.get("open_interest", 0.0),
+                "polarity_inverted": inverted,
                 "spread_pp": div["spread_pp"],
                 "abs_spread_pp": div["abs_spread_pp"],
                 "abs_spread_bps": div["abs_spread_bps"],
