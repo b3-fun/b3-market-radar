@@ -322,8 +322,16 @@ def has_temporal_horizon_conflict(title_a: str, title_b: str) -> bool:
     return False
 
 
+_RANGE_CONTRACT_RE = re.compile(
+    r"(?:\bprice\s+range\b|\bbetween\s+\$?[\d,]+(?:\.\d+)?\s+and\s+\$?[\d,]+|\(\$?[\d,]+(?:\.\d+)?\s*(?:to|-|–)\s*\$?[\d,]+(?:\.\d+)?\))",
+    re.IGNORECASE,
+)
+
+
 def contract_structure(title: str) -> str:
-    """Classify derivative payoff structure: 'touch' (path-dependent barrier), 'expiry' (point-in-time settle), or 'neutral'."""
+    """Classify derivative payoff structure: 'touch' (path-dependent barrier), 'range' (narrow bucket), 'expiry' (point-in-time threshold), or 'neutral'."""
+    if _RANGE_CONTRACT_RE.search(title):
+        return "range"
     if _TOUCH_CONTRACT_RE.search(title):
         return "touch"
     if (
@@ -337,10 +345,12 @@ def contract_structure(title: str) -> str:
 
 
 def has_contract_type_conflict(title_a: str, title_b: str) -> bool:
-    """Reject pairing path-dependent one-touch barrier contracts against point-in-time expiry settlement contracts."""
+    """Reject pairing incompatible payoff structures (one-touch vs expiry, or narrow range buckets vs single-sided/touch)."""
     kind_a = contract_structure(title_a)
     kind_b = contract_structure(title_b)
     if {kind_a, kind_b} == {"touch", "expiry"}:
+        return True
+    if "range" in (kind_a, kind_b) and kind_a != kind_b:
         return True
     if kind_a == "touch" and kind_b == "touch":
         a_down, a_up = bool(_TOUCH_DOWN_RE.search(title_a)), bool(_TOUCH_UP_RE.search(title_a))
