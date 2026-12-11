@@ -7,9 +7,40 @@ from pathlib import Path
 PLACEHOLDER_KEYS = {
     "",
     "your_b3iq_project_key_for_local_dev_only",
+    "your-b3iq-api-key-here",
+    "your_b3iq_api_key_here",
+    "your-api-key",
+    "your_api_key",
+    "your-api-key-here",
+    "your_api_key_here",
+    "replace-me",
+    "replace_me",
+    "replaceme",
     "changeme",
+    "change-me",
+    "change_me",
     "in-sandbox",
+    "placeholder",
+    "dummy",
+    "none",
+    "null",
+    "xxx",
+    "test-key",
 }
+
+
+def is_placeholder_api_key(raw: str | None) -> bool:
+    """Return True when an API key value is empty or a template placeholder."""
+    cleaned = (raw or "").strip().lower()
+    if cleaned in PLACEHOLDER_KEYS:
+        return True
+    if cleaned.startswith(("your-", "your_", "replace-", "replace_", "change-", "change_")):
+        return True
+    if "placeholder" in cleaned:
+        return True
+    if cleaned.startswith("<") and cleaned.endswith(">"):
+        return True
+    return False
 
 
 def _env_bool(name: str, default: bool = False) -> bool:
@@ -29,6 +60,9 @@ class Settings:
     demo_mode: bool
     request_timeout_s: float = 40.0
     sandbox_timeout_s: int = 180
+    retry_max_attempts: int = 3
+    retry_base_delay_s: float = 0.5
+    retry_max_delay_s: float = 5.0
 
     @property
     def db_path(self) -> Path:
@@ -36,7 +70,7 @@ class Settings:
 
     @property
     def has_explicit_api_key(self) -> bool:
-        return self.b3iq_api_key.strip() not in PLACEHOLDER_KEYS
+        return not is_placeholder_api_key(self.b3iq_api_key)
 
 
 def load_settings() -> Settings:
@@ -45,11 +79,12 @@ def load_settings() -> Settings:
         or os.getenv("B3OS_API_URL")
         or "http://127.0.0.1:7700"
     ).rstrip("/")
-    api_key = (
-        os.getenv("B3IQ_API_KEY")
-        or os.getenv("B3OS_API_KEY")
-        or ""
-    ).strip()
+    api_key = ""
+    for env_name in ("B3IQ_API_KEY", "B3OS_API_KEY"):
+        candidate = (os.getenv(env_name) or "").strip()
+        if candidate and not is_placeholder_api_key(candidate):
+            api_key = candidate
+            break
     model = (os.getenv("B3IQ_MODEL") or "b3os/default").strip()
     data_dir = Path(os.getenv("DATA_DIR") or "./data").expanduser()
     sandbox_id = (

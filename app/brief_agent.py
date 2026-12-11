@@ -102,10 +102,18 @@ def _extract_summary_json(stdout: str) -> dict[str, Any]:
 class BriefCoordinator:
     """Runs 'Head & Hands' quant briefs asynchronously and fans out SSE events to subscribers."""
 
-    def __init__(self, settings: Settings, client: B3IQClient, store: MarketStore) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        client: B3IQClient,
+        store: MarketStore,
+        *,
+        max_concurrent_sandboxes: int = 2,
+    ) -> None:
         self.settings = settings
         self.client = client
         self.store = store
+        self._sandbox_semaphore = asyncio.Semaphore(max(1, max_concurrent_sandboxes))
         self._subscribers: dict[str, list[asyncio.Queue[dict[str, Any] | None]]] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
@@ -446,7 +454,10 @@ class BriefCoordinator:
 
         async def _invoke(key: str, ref: str, inp: dict[str, Any]) -> None:
             try:
-                res = await self.client.call_action(ref, inp)
+                if key == "hyperliquid_funding":
+                    res = await self.client.fetch_hyperliquid_funding_rates()
+                else:
+                    res = await self.client.call_action(ref, inp)
                 raw_out[key] = res.output
                 rec = {
                     "key": key,
@@ -471,6 +482,29 @@ class BriefCoordinator:
         await asyncio.gather(*(_invoke(k, r, i) for k, r, i in requests))
         return raw_out, telemetry
 
+    async def _run_local_quant_python(
+        self,
+        *,
+        market_bundle: dict[str, Any],
+        code: str,
+    ) -> tuple[str, str, str, float, int]:
+        started = time.perf_counter()
+        with tempfile.TemporaryDirectory(prefix="radar-quant-") as tmp:
+            data_path = Path(tmp) / "market_data.json"
+            data_path.write_text(json.dumps(market_bundle), encoding="utf-8")
+            local_code = code.replace("/workspace/market_data.json", str(data_path))
+            proc = await asyncio.to_thread(
+                subprocess.run,
+                [sys.executable, "-I", "-c", local_code],
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+        duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        stdout, svg = _extract_svg_from_stdout(proc.stdout)
+        return stdout, proc.stderr, svg, duration_ms, proc.returncode
+
     async def _execute_quant_sandbox(
         self,
         *,
@@ -485,96 +519,24 @@ class BriefCoordinator:
                 {
                     "phase": "running",
                     "mode": "demo_local",
+                    "verification_mode": "demo_local_python",
                     "egress": "deny",
                     "message": "Running Python quantitative verification (DEMO_MODE=1 local runner)",
                 },
             )
-            started = time.perf_counter()
-            with tempfile.TemporaryDirectory(prefix="radar-demo-") as tmp:
-                data_path = Path(tmp) / "market_data.json"
-                data_path.write_text(json.dumps(market_bundle), encoding="utf-8")
-                local_code = code.replace("/workspace/market_data.json", str(data_path))
-                proc = await asyncio.to_thread(
-                    subprocess.run,
-                    [sys.executable, "-I", "-c", local_code],
-                    capture_output=True,
-                    text=True,
-                    timeout=20,
-                    check=False,
-                )
-            duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
-            stdout, svg = _extract_svg_from_stdout(proc.stdout)
+            stdout, stderr, svg, duration_ms, returncode = await self._run_local_quant_python(
+                market_bundle=market_bundle,
+                code=code,
+            )
             meta = {
                 "sandbox_id": "demo-local",
+                "mode": "demo_local",
+                "verification_mode": "demo_local_python",
+                "fallback": False,
                 "template": "code-interpreter",
                 "egress": "deny",
                 "duration_ms": duration_ms,
-                "status": "ok" if proc.returncode == 0 else "error",
-            }
-            self._emit(
-                brief_id,
-                "sandbox",
-                {
-                    "phase": "completed",
-                    **meta,
-                    "stdout_preview": stdout[:800],
-                    "stderr": proc.stderr[:400],
-                },
-            )
-            return stdout, proc.stderr, svg, meta
-
-        sandbox_id: str | None = None
-        self._emit(
-            brief_id,
-            "sandbox",
-            {
-                "phase": "creating",
-                "template": "code-interpreter",
-                "egress": "deny",
-                "message": "Spawning isolated code-interpreter hands sandbox (egress: deny, 0 secrets)",
-            },
-        )
-        try:
-            created = await self.client.create_quant_sandbox(metadata={"brief_id": brief_id})
-            sandbox_id = str(created.get("id") or "")
-            if not sandbox_id:
-                raise B3IQError(502, "sandbox_create_invalid", "Sandbox create response lacked an id", "/v1/sandboxes")
-
-            self._emit(
-                brief_id,
-                "sandbox",
-                {
-                    "phase": "running",
-                    "sandbox_id": sandbox_id,
-                    "template": "code-interpreter",
-                    "egress": "deny",
-                    "message": f"Uploading market_data.json & running Python quant kernel in {sandbox_id}",
-                },
-            )
-            await self.client.write_sandbox_file(
-                sandbox_id,
-                "/workspace/market_data.json",
-                json.dumps(market_bundle),
-            )
-            run_res = await self.client.run_code(sandbox_id, code, language="python", timeout_ms=30_000)
-            stdout, svg = _extract_svg_from_stdout(run_res.stdout)
-            stderr = run_res.stderr
-            if run_res.error:
-                err_txt = f"{run_res.error.get('name', 'Error')}: {run_res.error.get('value', '')}"
-                stderr = f"{stderr}\n{err_txt}".strip()
-            # Also accept image/svg+xml returned directly in Jupyter-style results.
-            if not svg:
-                for item in run_res.results:
-                    if isinstance(item, dict) and item.get("mime_type") == "image/svg+xml":
-                        svg = sanitize_svg(str(item.get("data") or ""))
-                        if svg:
-                            break
-            meta = {
-                "sandbox_id": sandbox_id,
-                "template": "code-interpreter",
-                "egress": "deny",
-                "duration_ms": run_res.duration_ms,
-                "status": "error" if run_res.error else "ok",
+                "status": "ok" if returncode == 0 else "error",
             }
             self._emit(
                 brief_id,
@@ -587,30 +549,168 @@ class BriefCoordinator:
                 },
             )
             return stdout, stderr, svg, meta
-        except B3IQError as exc:
-            err_meta = {
-                "sandbox_id": sandbox_id,
-                "template": "code-interpreter",
+
+        remote_error: B3IQError | None = None
+        last_sandbox_id: str | None = None
+
+        async with self._sandbox_semaphore:
+            sandbox_id: str | None = None
+            self._emit(
+                brief_id,
+                "sandbox",
+                {
+                    "phase": "creating",
+                    "mode": "remote_sandbox",
+                    "verification_mode": "b3iq_code_interpreter",
+                    "template": "code-interpreter",
+                    "egress": "deny",
+                    "message": "Spawning isolated code-interpreter hands sandbox (egress: deny, 0 secrets)",
+                },
+            )
+            try:
+                created = await self.client.create_quant_sandbox(metadata={"brief_id": brief_id})
+                sandbox_id = str(created.get("id") or "")
+                last_sandbox_id = sandbox_id or None
+                if not sandbox_id:
+                    raise B3IQError(502, "sandbox_create_invalid", "Sandbox create response lacked an id", "/v1/sandboxes")
+
+                self._emit(
+                    brief_id,
+                    "sandbox",
+                    {
+                        "phase": "running",
+                        "sandbox_id": sandbox_id,
+                        "mode": "remote_sandbox",
+                        "verification_mode": "b3iq_code_interpreter",
+                        "template": "code-interpreter",
+                        "egress": "deny",
+                        "message": f"Uploading market_data.json & running Python quant kernel in {sandbox_id}",
+                    },
+                )
+                await self.client.write_sandbox_file(
+                    sandbox_id,
+                    "/workspace/market_data.json",
+                    json.dumps(market_bundle),
+                )
+                run_res = await self.client.run_code(sandbox_id, code, language="python", timeout_ms=30_000)
+                stdout, svg = _extract_svg_from_stdout(run_res.stdout)
+                stderr = run_res.stderr
+                if run_res.error:
+                    err_txt = f"{run_res.error.get('name', 'Error')}: {run_res.error.get('value', '')}"
+                    stderr = f"{stderr}\n{err_txt}".strip()
+                # Also accept image/svg+xml returned directly in Jupyter-style results.
+                if not svg:
+                    for item in run_res.results:
+                        if isinstance(item, dict) and item.get("mime_type") == "image/svg+xml":
+                            svg = sanitize_svg(str(item.get("data") or ""))
+                            if svg:
+                                break
+                meta = {
+                    "sandbox_id": sandbox_id,
+                    "mode": "remote_sandbox",
+                    "verification_mode": "b3iq_code_interpreter",
+                    "fallback": False,
+                    "template": "code-interpreter",
+                    "egress": "deny",
+                    "duration_ms": run_res.duration_ms,
+                    "status": "error" if run_res.error else "ok",
+                }
+                self._emit(
+                    brief_id,
+                    "sandbox",
+                    {
+                        "phase": "completed",
+                        **meta,
+                        "stdout_preview": stdout[:800],
+                        "stderr": stderr[:400],
+                    },
+                )
+                return stdout, stderr, svg, meta
+            except B3IQError as exc:
+                remote_error = exc
+            finally:
+                if sandbox_id:
+                    try:
+                        await self.client.delete_sandbox(sandbox_id)
+                    except B3IQError:
+                        pass
+
+        assert remote_error is not None
+        should_fallback = remote_error.status in {429, 502, 503, 504} or remote_error.code in {
+            "concurrency_limited",
+            "node_unavailable",
+            "sandbox_unavailable",
+            "sandbox_create_invalid",
+            "upstream_timeout",
+            "upstream_unreachable",
+        }
+        if should_fallback:
+            reason = f"{remote_error.code} (HTTP {remote_error.status}): {remote_error.detail}"
+            self._emit(
+                brief_id,
+                "sandbox",
+                {
+                    "phase": "fallback",
+                    "mode": "local_fallback",
+                    "verification_mode": "local_python_fallback",
+                    "fallback": True,
+                    "fallback_reason": reason,
+                    "template": "local-python-fallback",
+                    "egress": "deny",
+                    "message": (
+                        f"Remote sandbox throttled/unavailable ({remote_error.code}); "
+                        "falling back to deterministic local Python quant verification"
+                    ),
+                },
+            )
+            stdout, stderr, svg, duration_ms, returncode = await self._run_local_quant_python(
+                market_bundle=market_bundle,
+                code=code,
+            )
+            meta = {
+                "sandbox_id": "local-fallback",
+                "mode": "local_fallback",
+                "verification_mode": "local_python_fallback",
+                "fallback": True,
+                "fallback_reason": reason,
+                "template": "local-python-fallback",
                 "egress": "deny",
-                "status": "error",
-                "error": f"{exc.code}: {exc.detail}",
+                "duration_ms": duration_ms,
+                "status": "ok" if returncode == 0 else "error",
             }
             self._emit(
                 brief_id,
                 "sandbox",
                 {
-                    "phase": "error",
-                    **err_meta,
-                    "message": f"Quant sandbox failed ({exc.code}): {exc.detail}",
+                    "phase": "completed",
+                    **meta,
+                    "message": "Deterministic local Python verification completed (remote sandbox fallback)",
+                    "stdout_preview": stdout[:800],
+                    "stderr": stderr[:400],
                 },
             )
-            return "", f"Sandbox error ({exc.code}): {exc.detail}", "", err_meta
-        finally:
-            if sandbox_id:
-                try:
-                    await self.client.delete_sandbox(sandbox_id)
-                except B3IQError:
-                    pass
+            return stdout, stderr, svg, meta
+
+        err_meta = {
+            "sandbox_id": last_sandbox_id,
+            "mode": "remote_sandbox",
+            "verification_mode": "failed",
+            "fallback": False,
+            "template": "code-interpreter",
+            "egress": "deny",
+            "status": "error",
+            "error": f"{remote_error.code}: {remote_error.detail}",
+        }
+        self._emit(
+            brief_id,
+            "sandbox",
+            {
+                "phase": "error",
+                **err_meta,
+                "message": f"Quant sandbox failed ({remote_error.code}): {remote_error.detail}",
+            },
+        )
+        return "", f"Sandbox error ({remote_error.code}): {remote_error.detail}", "", err_meta
 
     async def _synthesize_brief(
         self,

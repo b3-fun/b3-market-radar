@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import sqlite3
 import time
 from pathlib import Path
 from typing import Any
@@ -9,8 +11,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.b3iq_client import B3IQClient, normalize_action_ref
-from app.config import Settings
+from app.b3iq_client import B3IQClient, B3IQError, MAJOR_HYPERLIQUID_COINS, normalize_action_ref
+from app.brief_agent import BriefCoordinator
+from app.config import Settings, is_placeholder_api_key, load_settings
 from app.db import MarketStore
 from app.main import create_app
 from app.quant import (
@@ -24,6 +27,7 @@ from app.quant import (
     kelly_fraction,
     match_cross_venue_markets,
     net_carry_spread,
+    normalize_hyperliquid_funding,
     normalize_kalshi_markets,
     normalize_polymarket_markets,
     sanitize_svg,
@@ -199,6 +203,8 @@ def _make_test_client(
     *,
     router: MockB3IQRouter | None = None,
     demo_mode: bool = False,
+    retry_base_delay_s: float = 0.005,
+    retry_max_delay_s: float = 0.05,
 ) -> tuple[TestClient, MockB3IQRouter]:
     mock = router or MockB3IQRouter()
     settings = Settings(
@@ -208,6 +214,8 @@ def _make_test_client(
         data_dir=tmp_path / "data",
         sandbox_id=None,
         demo_mode=demo_mode,
+        retry_base_delay_s=retry_base_delay_s,
+        retry_max_delay_s=retry_max_delay_s,
     )
     async_http = httpx.AsyncClient(
         base_url="http://127.0.0.1:7700",
@@ -832,3 +840,497 @@ def test_sqlite_store_wal_mode(tmp_path: Path) -> None:
         assert str(mode).lower() == "wal"
     finally:
         store.close()
+
+
+# ---------- Regression Tests: QA Fixes & Resilience ----------
+
+
+def test_hyperliquid_unfiltered_502_falls_back_to_per_coin_in_scan_and_brief(tmp_path: Path) -> None:
+    router = MockB3IQRouter()
+    orig_handle = router._handle_action
+    coin_rows = {row["coin"]: row for row in router.demo["hyperliquid_funding"]["fundingRates"]}
+    coin_rows["XRP"] = {
+        "coin": "XRP",
+        "fundingRate": 0.000015,
+        "intervalHours": 1,
+        "annualizedRate": 0.1314,
+        "binanceRate": 0.00008,
+        "bybitRate": 0.00009,
+    }
+    requested_coins: list[str] = []
+
+    def _cel_bug_handler(body: Any) -> httpx.Response:
+        ref = str((body or {}).get("ref") or "")
+        inp = (body or {}).get("input") or {}
+        if ref.startswith("io.b3os/hyperliquid/get-funding-rates"):
+            coin = inp.get("coin")
+            if not coin:
+                return httpx.Response(
+                    502,
+                    json={
+                        "code": "action_output_invalid",
+                        "detail": "CEL evaluation failed on null venue for unfiltered coin list",
+                    },
+                )
+            requested_coins.append(coin)
+            if coin in coin_rows:
+                return httpx.Response(
+                    200,
+                    json={
+                        "object": "action_result",
+                        "ref": normalize_action_ref(ref),
+                        "output": {"fundingRates": [coin_rows[coin]]},
+                        "upstream_status": 200,
+                    },
+                )
+            return httpx.Response(
+                502,
+                json={"code": "action_output_invalid", "detail": f"null venue on {coin}"},
+            )
+        return orig_handle(body)
+
+    router._handle_action = _cel_bug_handler  # type: ignore[method-assign]
+    client, _ = _make_test_client(tmp_path, router=router)
+    with client:
+        # 1) /api/scan recovers to 8/8 feeds and populates Perps + Peak Perp Funding KPI
+        scan = client.post("/api/scan", json={"fee_bps": 150})
+        assert scan.status_code == 200
+        snap = scan.json()
+        assert snap["summary"]["packs_ok"] == 8
+        assert snap["summary"]["packs_failed"] == 0
+        coins_returned = {r["coin"] for r in snap["funding"]}
+        assert {"BTC", "ETH", "SOL", "DOGE", "ARB", "XRP"}.issubset(coins_returned)
+        assert snap["summary"]["top_funding_coin"] == "SOL"
+        assert snap["summary"]["top_funding_apr"] is not None
+        assert "<svg" in snap["chart_svg"]
+        assert set(MAJOR_HYPERLIQUID_COINS).issubset(set(requested_coins))
+
+        # 2) BriefCoordinator also recovers Hyperliquid funding via the shared helper
+        created = client.post(
+            "/api/briefs",
+            json={"question": "Check SOL and BTC Hyperliquid funding carry", "include_quant_sandbox": False},
+        )
+        assert created.status_code == 201
+        brief_id = created.json()["id"]
+        for _ in range(40):
+            detail = client.get(f"/api/briefs/{brief_id}").json()
+            if detail["status"] in {"completed", "failed"}:
+                break
+            time.sleep(0.05)
+        assert detail["status"] == "completed"
+        hl_call = next(c for c in detail["pack_calls"] if c["key"] == "hyperliquid_funding")
+        assert hl_call["status"] == "ok"
+
+
+def test_kalshi_fp_parsing_null_open_interest_no_series_volume_inflation_and_event_ticker() -> None:
+    # 1) list-markets *_fp string parsing (including explicit "0" -> 0.0)
+    list_payload = {
+        "markets": [
+            {
+                "ticker": "KXFED-26JUN-CUT",
+                "event_ticker": "KXFED-26JUN",
+                "title": "Fed interest rate cut at June FOMC meeting",
+                "yes_bid_dollars": "0.6100",
+                "yes_ask_dollars": "0.6300",
+                "volume_fp": "482500.50",
+                "volume_24h_fp": "71200.25",
+                "open_interest_fp": "298000.00",
+            },
+            {
+                "ticker": "KXBTC-26DEC-100K",
+                "event_ticker": "KXBTC-26DEC",
+                "title": "Bitcoin above $100,000 in December 2026",
+                "yes_bid_dollars": "0.45",
+                "yes_ask_dollars": "0.47",
+                "volume_fp": "1200",
+                "volume_24h_fp": "0",
+                "open_interest_fp": "0",
+            },
+        ]
+    }
+    listed = normalize_kalshi_markets(list_payload)
+    by_t = {m["ticker"]: m for m in listed}
+    assert by_t["KXFED-26JUN-CUT"]["volume"] == 482500.5
+    assert by_t["KXFED-26JUN-CUT"]["volume_24h"] == 71200.25
+    assert by_t["KXFED-26JUN-CUT"]["open_interest"] == 298000.0
+    assert by_t["KXBTC-26DEC-100K"]["open_interest"] == 0.0
+    assert by_t["KXBTC-26DEC-100K"]["volume_24h"] == 0.0
+
+    # 2) search payload: omits open_interest & per-contract volume, carries series total_volume & event_ticker
+    search_payload = {
+        "results": [
+            {
+                "series_ticker": "KXFED",
+                "event_ticker": "KXFED-26JUN",
+                "event_title": "Fed June FOMC decision",
+                "total_volume": 9500000,
+                "markets": [
+                    {
+                        "ticker": "KXFED-26JUN-CUT25",
+                        "yes_subtitle": "Cut 25 bps",
+                        "yes_bid_dollars": "0.59",
+                        "yes_ask_dollars": "0.61",
+                    },
+                    {
+                        "ticker": "KXFED-26JUN-HOLD",
+                        "yes_subtitle": "Hold rates",
+                        "yes_bid_dollars": "0.38",
+                        "yes_ask_dollars": "0.40",
+                    },
+                ],
+            }
+        ]
+    }
+    searched = normalize_kalshi_markets(search_payload)
+    assert len(searched) == 2
+    for m in searched:
+        assert m["event_ticker"] == "KXFED-26JUN"
+        assert m["open_interest"] is None
+        assert m["volume"] is None
+        assert m["volume_24h"] is None
+        assert m["series_volume"] == 9500000.0
+
+    # Ensure series total_volume is NOT injected as per-contract liquidity in divergence scoring
+    poly = [
+        {
+            "id": "p-fed",
+            "title": "Fed June FOMC decision Cut 25 bps",
+            "yes_prob": 0.50,
+            "liquidity": 1000.0,
+            "volume_24h": 500.0,
+        }
+    ]
+    matches = match_cross_venue_markets(poly, [searched[0]], fee_bps=150.0)
+    assert len(matches) == 1
+    assert matches[0]["kalshi_open_interest"] is None
+    assert matches[0]["kalshi_volume"] is None
+    assert "liquidity_weight" in matches[0]
+    expected_div = compute_prediction_divergence(0.50, 0.60, polymarket_liquidity=1000.0, kalshi_volume=0.0, fee_bps=150.0)
+    assert matches[0]["liquidity_weight"] == expected_div["liquidity_weight"]
+    assert matches[0]["liquidity_weighted_edge_pp"] == expected_div["liquidity_weighted_edge_pp"]
+
+
+def test_binance_and_bybit_apr_respects_4h_vs_8h_funding_intervals() -> None:
+    payload = {
+        "fundingRates": [
+            {
+                "coin": "BTC",
+                "fundingRate": 0.00001,
+                "intervalHours": 1,
+                "binanceRate": 0.0001,
+                "bybitRate": 0.0002,
+            },
+            {
+                "coin": "SUI",
+                "fundingRate": 0.00002,
+                "intervalHours": 1,
+                "binanceRate": 0.0001,
+                "binanceIntervalHours": 4,
+                "bybitRate": 0.0001,
+                "bybitIntervalHours": 8,
+            },
+            {
+                "coin": "ARB",
+                "fundingRate": 0.000015,
+                "intervalHours": 1,
+                "binanceRate": 0.0001,
+                "bybitRate": 0.0001,
+                "funding_interval_hours": 4,
+            },
+            {
+                "coin": "OP",
+                "fundingRate": 0.000012,
+                "intervalHours": 1,
+                "binance": {"fundingRate": 0.0001, "fundingIntervalHours": 4},
+                "bybit": {"funding_rate": 0.0001, "interval_hours": 2},
+            },
+        ]
+    }
+    rows = {r["coin"]: r for r in normalize_hyperliquid_funding(payload, {"mids": {"BTC": "95000"}})}
+
+    # Default 8h: 0.0001 * (24/8) * 365 * 100 = 10.95% (NOT polluted by HL's 1h intervalHours)
+    assert rows["BTC"]["binance_apr_pct"] == 10.95
+    assert rows["BTC"]["bybit_apr_pct"] == 21.9
+    assert rows["BTC"]["binance_interval_hours"] == 8.0
+
+    # Mixed 4h Binance vs 8h Bybit: 4h is exact 2x of 8h
+    assert rows["SUI"]["binance_apr_pct"] == 21.9
+    assert rows["SUI"]["bybit_apr_pct"] == 10.95
+    assert rows["SUI"]["binance_interval_hours"] == 4.0
+    assert rows["SUI"]["bybit_interval_hours"] == 8.0
+
+    # Shared funding_interval_hours: 4 -> both 21.9%
+    assert rows["ARB"]["binance_apr_pct"] == 21.9
+    assert rows["ARB"]["bybit_apr_pct"] == 21.9
+
+    # Nested venue interval_hours: 4h (21.9%) and 2h (43.8%)
+    assert rows["OP"]["binance_apr_pct"] == 21.9
+    assert rows["OP"]["bybit_apr_pct"] == 43.8
+
+
+def test_brief_quant_sandbox_429_falls_back_to_local_python_and_completes(tmp_path: Path) -> None:
+    router = MockB3IQRouter()
+    orig_handler = router.handler
+    sandbox_attempts = 0
+
+    def _sandbox_429_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal sandbox_attempts
+        if request.url.path == "/v1/sandboxes" and request.method == "POST":
+            sandbox_attempts += 1
+            return httpx.Response(
+                429,
+                headers={"Retry-After": "0"},
+                json={"code": "concurrency_limited", "detail": "Sandbox concurrency cap reached"},
+            )
+        return orig_handler(request)
+
+    router.handler = _sandbox_429_handler  # type: ignore[method-assign]
+    client, _ = _make_test_client(tmp_path, router=router)
+    with client:
+        created = client.post(
+            "/api/briefs",
+            json={
+                "question": "Compare Fed rate cut odds and Hyperliquid carry net of Morpho",
+                "include_quant_sandbox": True,
+            },
+        )
+        assert created.status_code == 201
+        brief_id = created.json()["id"]
+
+        events: list[tuple[str, dict[str, Any]]] = []
+        with client.stream("GET", f"/api/briefs/{brief_id}/stream") as stream:
+            assert stream.status_code == 200
+            current_event = "message"
+            for line in stream.iter_lines():
+                if line.startswith("event:"):
+                    current_event = line.split(":", 1)[1].strip()
+                elif line.startswith("data:"):
+                    events.append((current_event, json.loads(line.split(":", 1)[1].strip())))
+                    if current_event == "done":
+                        break
+
+        # 1 initial + 3 retries = 4 attempts before falling back to local Python
+        assert sandbox_attempts == 4
+        fallback_events = [p for t, p in events if t == "sandbox" and p.get("phase") == "fallback"]
+        assert len(fallback_events) == 1
+        assert fallback_events[0]["verification_mode"] == "local_python_fallback"
+        assert "concurrency_limited" in fallback_events[0]["message"]
+
+        detail = client.get(f"/api/briefs/{brief_id}").json()
+        assert detail["status"] == "completed"
+        assert detail["metrics"]["sandbox"]["fallback"] is True
+        assert detail["metrics"]["sandbox"]["verification_mode"] == "local_python_fallback"
+        assert "QUANT_SUMMARY_JSON_START" in detail["quant_stdout"]
+        assert "<svg" in detail["chart_svg"]
+        assert "Executive Takeaway" in detail["answer_markdown"]
+
+
+@pytest.mark.asyncio
+async def test_b3iq_client_retry_backoff_and_no_retry_on_4xx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+
+    async def _fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", _fake_sleep)
+
+    # 1) 429 with Retry-After (including > 5s capped to 5s) + 503 succeeds on 4th attempt (3 retries)
+    attempts = {"count": 0}
+
+    def _retry_handler(request: httpx.Request) -> httpx.Response:
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            return httpx.Response(429, headers={"Retry-After": "2"}, json={"code": "concurrency_limited", "detail": "busy"})
+        if attempts["count"] == 2:
+            return httpx.Response(429, headers={"Retry-After": "90"}, json={"code": "concurrency_limited", "detail": "busy"})
+        if attempts["count"] == 3:
+            return httpx.Response(503, json={"code": "node_unavailable", "detail": "warming"})
+        return httpx.Response(200, json={"object": "action_result", "ref": "io.b3os/frankfurter/latest-rates@1", "output": {"rates": {"EUR": 0.92}}})
+
+    settings = Settings(
+        b3iq_api_url="http://127.0.0.1:7700",
+        b3iq_api_key="",
+        b3iq_model="b3os/default",
+        data_dir=tmp_path / "data",
+        sandbox_id=None,
+        demo_mode=False,
+        retry_max_attempts=3,
+        retry_base_delay_s=0.5,
+        retry_max_delay_s=5.0,
+    )
+    async_http = httpx.AsyncClient(base_url="http://127.0.0.1:7700", transport=httpx.MockTransport(_retry_handler))
+    client = B3IQClient(settings, client=async_http)
+    try:
+        res = await client.call_action("io.b3os/frankfurter/latest-rates", {"base": "USD"})
+        assert res.output["rates"]["EUR"] == 0.92
+        assert attempts["count"] == 4
+        assert sleeps == [2.0, 5.0, 2.0]  # 2s Retry-After, 90s capped at 5s, 0.5 * 2^2 = 2.0s
+
+        # 2) Never retry 400 / 401 / 403 / 404 (action_not_found)
+        for status_code, code in [(400, "bad_request"), (401, "unauthorized"), (403, "forbidden"), (404, "action_not_found")]:
+            hits = {"n": 0}
+
+            def _no_retry_handler(request: httpx.Request, sc: int = status_code, c: str = code) -> httpx.Response:
+                hits["n"] += 1
+                return httpx.Response(sc, json={"code": c, "detail": "no retry"})
+
+            c2 = B3IQClient(
+                settings,
+                client=httpx.AsyncClient(base_url="http://127.0.0.1:7700", transport=httpx.MockTransport(_no_retry_handler)),
+            )
+            with pytest.raises(B3IQError) as exc_info:
+                await c2.call_action("io.b3os/frankfurter/latest-rates", {})
+            assert exc_info.value.status == status_code
+            assert hits["n"] == 1
+            await c2._client.aclose()
+
+        # 3) chat_completion_stream retries on 429 before yielding chunks
+        stream_hits = {"n": 0}
+
+        def _stream_retry_handler(request: httpx.Request) -> httpx.Response:
+            stream_hits["n"] += 1
+            if stream_hits["n"] == 1:
+                return httpx.Response(429, headers={"Retry-After": "1"}, json={"code": "concurrency_limited", "detail": "busy"})
+            sse = 'data: {"choices":[{"delta":{"content":"Verified"}}]}\n\ndata: [DONE]\n\n'
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse.encode())
+
+        c3 = B3IQClient(
+            settings,
+            client=httpx.AsyncClient(base_url="http://127.0.0.1:7700", transport=httpx.MockTransport(_stream_retry_handler)),
+        )
+        chunks = [chunk async for chunk in c3.chat_completion_stream([{"role": "user", "content": "hi"}])]
+        assert chunks == ["Verified"]
+        assert stream_hits["n"] == 2
+        await c3._client.aclose()
+    finally:
+        await async_http.aclose()
+
+
+def test_placeholder_api_key_filtering_and_b3os_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for placeholder in (
+        "",
+        "in-sandbox",
+        "your-b3iq-api-key-here",
+        "your_b3iq_project_key_for_local_dev_only",
+        "replace-me",
+        "changeme",
+    ):
+        assert is_placeholder_api_key(placeholder) is True
+        cfg = Settings(
+            b3iq_api_url="http://127.0.0.1:7700",
+            b3iq_api_key=placeholder,
+            b3iq_model="b3os/default",
+            data_dir=tmp_path / "data",
+            sandbox_id=None,
+            demo_mode=False,
+        )
+        assert cfg.has_explicit_api_key is False
+        client = B3IQClient(cfg)
+        assert "Authorization" not in client._headers(require_bearer_placeholder=False)
+        assert client._headers(require_bearer_placeholder=True)["Authorization"] == "Bearer in-sandbox"
+
+    # B3OS_API_KEY fallback works both when B3IQ_API_KEY is unset and when B3IQ_API_KEY is a placeholder
+    monkeypatch.setenv("B3IQ_API_KEY", "your-b3iq-api-key-here")
+    monkeypatch.setenv("B3OS_API_KEY", "b3os_live_real_token_12345")
+    loaded = load_settings()
+    assert loaded.b3iq_api_key == "b3os_live_real_token_12345"
+    assert loaded.has_explicit_api_key is True
+    client_live = B3IQClient(loaded)
+    assert client_live._headers(require_bearer_placeholder=False)["Authorization"] == "Bearer b3os_live_real_token_12345"
+
+    # When both env vars are placeholders, result is empty / no explicit key
+    monkeypatch.setenv("B3IQ_API_KEY", "replace-me")
+    monkeypatch.setenv("B3OS_API_KEY", "in-sandbox")
+    loaded_empty = load_settings()
+    assert loaded_empty.b3iq_api_key == ""
+    assert loaded_empty.has_explicit_api_key is False
+
+
+def test_db_startup_recovery_marks_leftover_running_and_queued_briefs_failed(tmp_path: Path) -> None:
+    db_path = tmp_path / "market.db"
+    store1 = MarketStore(db_path)
+    store1.init()
+    running_brief = store1.create_brief(question="Stale running brief", include_quant_sandbox=True, model="b3os/default")
+    queued_brief = store1.create_brief(question="Stale queued brief", include_quant_sandbox=False, model="b3os/default")
+    store1.update_brief(queued_brief["id"], status="queued")
+    done_brief = store1.create_brief(question="Completed brief", include_quant_sandbox=False, model="b3os/default")
+    store1.update_brief(done_brief["id"], status="completed", completed=True, answer_markdown="All good")
+    store1.close()
+
+    # Simulate server restart opening the existing SQLite database
+    store2 = MarketStore(db_path)
+    store2.init()
+    try:
+        rec_run = store2.get_brief(running_brief["id"])
+        rec_q = store2.get_brief(queued_brief["id"])
+        rec_done = store2.get_brief(done_brief["id"])
+        assert rec_run is not None and rec_run["status"] == "failed"
+        assert rec_run["error"] == "Interrupted by server restart"
+        assert rec_run["completed_at"] is not None
+        assert any(ev["event_type"] == "error" and "server restart" in ev["payload"]["message"].lower() for ev in rec_run["events"])
+
+        assert rec_q is not None and rec_q["status"] == "failed"
+        assert rec_q["error"] == "Interrupted by server restart"
+
+        assert rec_done is not None and rec_done["status"] == "completed"
+        assert rec_done["error"] is None
+    finally:
+        store2.close()
+
+
+def test_healthz_returns_503_on_db_failure_and_favicon_never_404s(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, _ = _make_test_client(tmp_path)
+    with client:
+        fav = client.get("/favicon.ico")
+        assert fav.status_code in {200, 204}
+
+        html = client.get("/").text
+        assert '<link rel="icon"' in html
+        assert "Peak perp funding" in html
+
+        # Simulate DB returning False
+        monkeypatch.setattr(client.app.state.store, "health_check", lambda: False)
+        r_false = client.get("/healthz")
+        assert r_false.status_code == 503
+        assert r_false.json()["ok"] is False
+        assert r_false.json()["db"] == "error"
+
+        # Simulate DB raising sqlite3.OperationalError
+        def _boom() -> bool:
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(client.app.state.store, "health_check", _boom)
+        r_err = client.get("/healthz")
+        assert r_err.status_code == 503
+        assert r_err.json()["ok"] is False
+        assert r_err.json()["db"] == "error"
+
+
+def test_brief_coordinator_sandbox_semaphore_defaults_to_two(tmp_path: Path) -> None:
+    settings = Settings(
+        b3iq_api_url="http://127.0.0.1:7700",
+        b3iq_api_key="",
+        b3iq_model="b3os/default",
+        data_dir=tmp_path / "data",
+        sandbox_id=None,
+        demo_mode=False,
+    )
+    store = MarketStore(settings.db_path)
+    store.init()
+    try:
+        coord = BriefCoordinator(settings, B3IQClient(settings), store)
+        assert coord._sandbox_semaphore._value == 2
+    finally:
+        store.close()
+
+
+def test_readme_demo_badges_and_b3iq_yaml_clean() -> None:
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "https://market-radar.b3iq.app" in readme
+    assert "./assets/try-live-demo-dark.svg" in readme
+    assert "./assets/try-live-demo-light.svg" in readme
+    assert (REPO_ROOT / "assets" / "try-live-demo-dark.svg").is_file()
+    assert (REPO_ROOT / "assets" / "try-live-demo-light.svg").is_file()
+
+    manifest = (REPO_ROOT / "b3iq.yaml").read_text(encoding="utf-8")
+    assert "- vision" not in manifest

@@ -89,6 +89,32 @@ class MarketStore:
                 """
             )
             self._conn = conn
+            self.recover_interrupted_briefs()
+
+    def recover_interrupted_briefs(self) -> int:
+        """Mark leftover queued/running briefs from a crashed process as failed on startup."""
+        now = utc_now_iso()
+        reason = "Interrupted by server restart"
+        with self._lock:
+            conn = self._require_conn()
+            rows = conn.execute(
+                "SELECT id FROM briefs WHERE status IN ('queued', 'running')"
+            ).fetchall()
+            if not rows:
+                return 0
+            conn.execute(
+                """
+                UPDATE briefs
+                SET status = 'failed',
+                    completed_at = COALESCE(completed_at, ?),
+                    error = ?
+                WHERE status IN ('queued', 'running')
+                """,
+                (now, reason),
+            )
+            for row in rows:
+                self.append_brief_event(row["id"], "error", {"message": reason})
+            return len(rows)
 
     def _require_conn(self) -> sqlite3.Connection:
         if self._conn is None:

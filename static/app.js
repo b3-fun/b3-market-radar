@@ -18,6 +18,13 @@
     hasAutoSelectedTab: false,
     tabsController: null,
     mode: "live",
+    scanError: false,
+    scanInFlight: false,
+    searchSeq: 0,
+    searchInFlightQuery: null,
+    searchAbort: null,
+    briefLoadSeq: 0,
+    snapshotLoadSeq: 0,
     lastUpdated: "",
     filterText: "",
   };
@@ -316,10 +323,18 @@
   }
 
   function fmtCount(val) {
-    const n = Number(val || 0);
+    if (val === null || val === undefined || val === "" || Number.isNaN(Number(val))) return "—";
+    const n = Number(val);
     if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
     if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
     return n.toLocaleString("en-US");
+  }
+
+  function readFeeBps(inputId = "fee-bps-input", fallback = 150) {
+    const raw = $(inputId)?.value;
+    if (raw === undefined || raw === null || String(raw).trim() === "") return fallback;
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.max(0, n) : fallback;
   }
 
   function fmtDurationMs(val) {
@@ -540,11 +555,30 @@
     if (!wrap || !txt) return;
     if (state.mode === "offline") {
       wrap.dataset.tone = "error";
+      wrap.title = "Service offline";
       txt.textContent = "Offline";
       return;
     }
+    if (state.scanError) {
+      wrap.dataset.tone = "error";
+      wrap.title = "Latest market scan failed";
+      txt.textContent = state.lastUpdated ? `Scan error · ${state.lastUpdated}` : "Scan error";
+      return;
+    }
+    const sum = state.snapshot?.summary;
+    const ok = Number(sum?.packs_ok || 0);
+    const failed = Number(sum?.packs_failed || 0);
+    const total = ok + failed;
     const isDemo = state.mode === "demo";
+    if (failed > 0 && total > 0) {
+      wrap.dataset.tone = "warning";
+      wrap.title = `Degraded feed health: ${ok}/${total} feeds responding`;
+      const label = isDemo ? `Demo ${ok}/${total}` : `Degraded ${ok}/${total}`;
+      txt.textContent = state.lastUpdated ? `${label} · ${state.lastUpdated}` : label;
+      return;
+    }
     wrap.dataset.tone = isDemo ? "warning" : "live";
+    wrap.title = total > 0 ? `All ${ok}/${total} feeds responding` : "Feed status";
     const label = isDemo ? "Demo" : "Live";
     txt.textContent = state.lastUpdated ? `${label} · ${state.lastUpdated}` : label;
   }
@@ -646,6 +680,7 @@
       $("kpi-funding-sub").textContent = firstFunding?.net_carry_vs_morpho_pct != null
         ? `Net vs Morpho: ${fmtPct(firstFunding.net_carry_vs_morpho_pct, 1, true)} APR`
         : "Hyperliquid hourly rate annualized";
+      $("kpi-funding-sub").removeAttribute("title");
       setDelta("kpi-funding-delta", latestMeta.delta_funding_apr, "%");
     } else if (poly.length > 0 && (poly[0].volume_24h || 0) > 0) {
       $("kpi-funding-label").textContent = "Polymarket 24h vol";
@@ -657,6 +692,7 @@
       $("kpi-funding-label").textContent = "DEX liquidity pools";
       $("kpi-funding-value").textContent = `${dexPairs.length} pools`;
       $("kpi-funding-sub").textContent = `${dexBoosted.length} promoted tokens tracked`;
+      $("kpi-funding-sub").removeAttribute("title");
       setDelta("kpi-funding-delta", null, "");
     }
 
@@ -701,7 +737,7 @@
     updateTabBadge("count-spreads", allDivergences.length > 0 ? allDivergences.length : allPoly.length + allKalshi.length);
 
     const q = filterText.trim().toLowerCase();
-    const feePct = Math.max(0, Number($("fee-bps-input")?.value || 150)) / 100;
+    const feePct = readFeeBps("fee-bps-input", 150) / 100;
     const divergences = q
       ? allDivergences.filter((row) =>
           `${row.polymarket_title || ""} ${row.kalshi_title || ""} ${row.kalshi_ticker || ""}`.toLowerCase().includes(q)
@@ -738,10 +774,22 @@
         const sig = netEdge > 0
           ? (row.spread_pp > 0 ? "buy_polymarket_sell_kalshi" : "buy_kalshi_sell_polymarket")
           : "no_edge";
-        const origNet = Number(row.net_edge_pp || 0);
-        const liqEdge = origNet > 0 && netEdge > 0
-          ? Number(((row.liquidity_weighted_edge_pp || 0) * (netEdge / origNet)).toFixed(2))
-          : (netEdge > 0 ? Number((row.liquidity_weighted_edge_pp || 0).toFixed(2)) : 0);
+        let liqWeight;
+        if (row.liquidity_weight != null && Number.isFinite(Number(row.liquidity_weight))) {
+          liqWeight = Number(row.liquidity_weight);
+        } else {
+          const origNet = Number(row.net_edge_pp || 0);
+          if (origNet > 0 && row.liquidity_weighted_edge_pp != null) {
+            liqWeight = Number(row.liquidity_weighted_edge_pp) / origNet;
+          } else {
+            const polyDepth = Number(row.polymarket_liquidity || row.polymarket_volume_24h || 0);
+            const kalshiDepth = Number(row.kalshi_open_interest || row.kalshi_volume || 0);
+            const depths = [polyDepth, kalshiDepth].filter((v) => v > 0);
+            const minDepth = depths.length ? Math.min(...depths) : 0;
+            liqWeight = minDepth > 0 ? Math.min(1.0, Math.log10(minDepth + 1.0) / 6.0) : 0.25;
+          }
+        }
+        const liqEdge = netEdge > 0 ? Number((netEdge * liqWeight).toFixed(2)) : 0;
 
         const tr = document.createElement("tr");
 
@@ -882,12 +930,18 @@
         tdP.textContent = fmtProb(m.yes_prob);
         const tdV = document.createElement("td");
         tdV.className = "num";
-        tdV.dataset.value = String(m.volume || 0);
+        tdV.dataset.value = m.volume != null ? String(m.volume) : "-1";
         tdV.textContent = fmtCount(m.volume);
+        if (m.volume == null && m.series_volume != null) {
+          tdV.title = `Per-contract volume omitted by search (series total: ${fmtCount(m.series_volume)})`;
+        }
         const tdO = document.createElement("td");
         tdO.className = "num";
-        tdO.dataset.value = String(m.open_interest || 0);
+        tdO.dataset.value = m.open_interest != null ? String(m.open_interest) : "-1";
         tdO.textContent = fmtCount(m.open_interest);
+        if (m.open_interest == null) {
+          tdO.title = "Open interest not provided by search endpoint";
+        }
         tr.append(tdT, tdP, tdV, tdO);
         kalshiBody.appendChild(tr);
       }
@@ -1197,7 +1251,8 @@
   }
 
   function renderInspectorDialog() {
-    renderDriftSvg(state.drift);
+    const driftSeries = Array.isArray(state.drift) ? state.drift : [];
+    renderDriftSvg(driftSeries);
 
     const calls = state.snapshot?.pack_calls || [];
     $("trace-pack-count").textContent = `${calls.length} calls`;
@@ -1226,13 +1281,14 @@
 
     const list = $("snapshot-history-list");
     list.replaceChildren();
-    if (!state.snapshots.length) {
+    const snapshots = Array.isArray(state.snapshots) ? state.snapshots : [];
+    if (!snapshots.length) {
       const li = document.createElement("li");
       li.className = "empty-cell";
       li.textContent = "No snapshots saved yet.";
       list.appendChild(li);
     } else {
-      for (const s of state.snapshots) {
+      for (const s of snapshots) {
         const li = document.createElement("li");
         const btn = document.createElement("button");
         btn.type = "button";
@@ -1242,14 +1298,16 @@
         const right = document.createElement("span");
         right.style.color = "var(--app-stext)";
         const parts = [];
-        if (s.top_spread_pp != null) parts.push(`Spread ${s.top_spread_pp.toFixed(1)} pp`);
+        if (s.top_spread_pp != null && Number.isFinite(Number(s.top_spread_pp))) {
+          parts.push(`Spread ${Number(s.top_spread_pp).toFixed(1)} pp`);
+        }
         if (s.top_funding_apr != null) parts.push(`HL ${fmtPct(s.top_funding_apr, 1, true)}`);
         if (s.best_morpho_apy != null) parts.push(`Morpho ${fmtPct(s.best_morpho_apy, 2)}`);
         right.textContent = parts.join(" · ") || "Snapshot captured";
         btn.append(left, right);
         btn.addEventListener("click", async () => {
-          await loadSnapshotById(s.id);
           $("inspector-dialog").close();
+          await loadSnapshotById(s.id);
         });
         li.appendChild(btn);
         list.appendChild(li);
@@ -1272,7 +1330,27 @@
     }
   }
 
+  function cancelInFlightSearch() {
+    state.searchSeq += 1;
+    state.searchInFlightQuery = null;
+    if (state.searchAbort) {
+      state.searchAbort.abort();
+      state.searchAbort = null;
+    }
+    setTopicChipsDisabled(false);
+    const input = $("search-input");
+    if (input) input.removeAttribute("aria-busy");
+  }
+
+  function setTopicChipsDisabled(disabled) {
+    for (const chip of document.querySelectorAll(".topic-chip[data-topic]")) {
+      chip.disabled = Boolean(disabled);
+    }
+  }
+
   function renderSnapshot(snap) {
+    cancelInFlightSearch();
+    state.scanError = false;
     state.snapshot = snap;
     state.searchOverride = null;
     $("btn-clear-search").hidden = true;
@@ -1346,7 +1424,11 @@
       const left = document.createElement("span");
       left.textContent = fmtTime(b.created_at);
       const right = document.createElement("span");
-      right.textContent = b.status === "completed" ? "Ready" : b.status === "failed" ? "Failed" : "Running";
+      right.textContent =
+        b.status === "completed" ? "Ready"
+        : b.status === "failed" ? "Failed"
+        : b.status === "queued" ? "Queued"
+        : "Running";
       meta.append(left, right);
       btn.append(q, meta);
       btn.addEventListener("click", () => loadBriefById(b.id));
@@ -1365,6 +1447,8 @@
       setPillContent(pill, { text: "Ready", tone: "success", icon: "check" });
     } else if (brief.status === "failed") {
       setPillContent(pill, { text: "Failed", tone: "error", icon: "alert" });
+    } else if (brief.status === "queued") {
+      setPillContent(pill, { text: "Queued", tone: "brand" });
     } else {
       setPillContent(pill, { text: "Running", tone: "brand" });
     }
@@ -1394,13 +1478,27 @@
     $("sandbox-stdout").textContent = brief.quant_stdout || (brief.quant_stderr || "No stdout captured.");
     $("sandbox-code").textContent = brief.quant_code || "Sandbox execution skipped for this brief.";
     const sbMeta = brief.metrics?.sandbox;
-    $("sandbox-meta-label").textContent = sbMeta?.duration_ms
-      ? `Verified in ${fmtDurationMs(sbMeta.duration_ms)}`
-      : (brief.include_quant_sandbox ? "Isolated Python" : "Skipped");
+    const isLocalFallback = sbMeta?.fallback || sbMeta?.verification_mode === "local_python_fallback";
+    if (isLocalFallback) {
+      $("sandbox-meta-label").textContent = sbMeta?.duration_ms
+        ? `Local Python fallback · Verified in ${fmtDurationMs(sbMeta.duration_ms)}`
+        : "Local Python fallback";
+    } else if (sbMeta?.duration_ms) {
+      $("sandbox-meta-label").textContent = `Verified in ${fmtDurationMs(sbMeta.duration_ms)}`;
+    } else {
+      $("sandbox-meta-label").textContent = brief.include_quant_sandbox ? "Isolated Python" : "Skipped";
+    }
 
     $("btn-export-brief-md").disabled = !brief.answer_markdown;
     $("btn-export-brief-json").disabled = false;
     renderBriefList();
+  }
+
+  function setBriefRunButtonBusy(busy) {
+    const btn = $("btn-run-brief");
+    if (!btn) return;
+    btn.disabled = Boolean(busy);
+    btn.textContent = busy ? "Streaming…" : "Run quant brief";
   }
 
   function renderSseTimelineEvent(type, data) {
@@ -1418,11 +1516,15 @@
     } else if (type === "sandbox") {
       const phase = data.phase || "run";
       const ok = phase !== "error" && data.status !== "error";
+      const tone =
+        phase === "fallback" ? "warning"
+        : phase === "completed" && ok ? "success"
+        : (ok ? "brand" : "error");
       appendTimelineRow(
-        "Sandbox",
+        phase === "fallback" ? "Fallback" : "Sandbox",
         data.message || "Isolated Python verification",
         data.duration_ms ? fmtDurationMs(data.duration_ms) : "",
-        phase === "completed" && ok ? "success" : (ok ? "brand" : "error")
+        tone
       );
     } else if (type === "error") {
       appendTimelineRow("Error", data.message || "Unknown error", "", "error");
@@ -1440,22 +1542,26 @@
     }
   }
 
-  function connectBriefStream(briefId) {
+  function connectBriefStream(briefId, { seq = state.briefLoadSeq } = {}) {
     closeActiveStream();
     state.streamBuffer = "";
     let finalized = false;
+    const seenEventIds = new Set();
+
+    const isStale = () => seq !== state.briefLoadSeq;
 
     const finalizeBrief = (briefObj) => {
       if (finalized) return;
       finalized = true;
       closeActiveStream();
-      $("btn-run-brief").disabled = false;
-      $("btn-run-brief").textContent = "Run quant brief";
+      if (isStale()) return;
+      setBriefRunButtonBusy(false);
       if (briefObj) {
         renderBriefDetail(briefObj);
       }
       void refreshBriefList().then(() => {
-        if (!briefObj && (!state.activeBrief || state.activeBrief.id !== briefId)) {
+        if (isStale()) return;
+        if (!briefObj && (!state.activeBrief || state.activeBrief.id !== briefId || !state.activeBrief.answer_markdown)) {
           void loadBriefById(briefId);
         }
       });
@@ -1465,6 +1571,14 @@
     state.activeStream = es;
 
     const handle = (type) => (event) => {
+      if (isStale()) {
+        closeActiveStream();
+        return;
+      }
+      if (event.lastEventId) {
+        if (seenEventIds.has(event.lastEventId)) return;
+        seenEventIds.add(event.lastEventId);
+      }
       let data = {};
       try { data = JSON.parse(event.data); } catch (_) {}
 
@@ -1491,17 +1605,24 @@
     }
 
     es.onerror = () => {
+      if (isStale()) {
+        closeActiveStream();
+        return;
+      }
       if (es.readyState === EventSource.CLOSED && finalized) {
         closeActiveStream();
-        $("btn-run-brief").disabled = false;
-        $("btn-run-brief").textContent = "Run quant brief";
+        setBriefRunButtonBusy(false);
       }
     };
 
     state.pollTimer = setInterval(async () => {
-      if (finalized) return;
+      if (finalized || isStale()) {
+        if (isStale()) closeActiveStream();
+        return;
+      }
       try {
         const brief = await apiJson(`./api/briefs/${encodeURIComponent(briefId)}`, { method: "GET" });
+        if (finalized || isStale()) return;
         if (brief.chart_svg && $("brief-chart-wrap").hidden) {
           $("brief-chart-wrap").hidden = false;
           renderSafeSvg($("brief-chart-slot"), brief.chart_svg);
@@ -1524,13 +1645,18 @@
       ...options,
     });
     const text = await res.text();
-    let payload = {};
-    try { payload = text ? JSON.parse(text) : {}; } catch { payload = { detail: text }; }
     if (!res.ok) {
-      const msg = payload.message || payload.detail || payload.error || `HTTP ${res.status}`;
+      let errPayload = {};
+      try { errPayload = text ? JSON.parse(text) : {}; } catch { errPayload = { detail: text }; }
+      const msg = errPayload.message || errPayload.detail || errPayload.error || `HTTP ${res.status}`;
       throw new Error(msg);
     }
-    return payload;
+    if (!text) return {};
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(`Invalid JSON response (HTTP ${res.status})`);
+    }
   }
 
   async function loadHealth() {
@@ -1563,62 +1689,97 @@
       } else {
         await runLiveScan();
       }
-    } catch (_) {}
+    } catch (err) {
+      state.scanError = true;
+      renderStatusInline();
+      showAlert("Snapshot load error", err?.message || "Unable to load latest market snapshot.");
+    }
   }
 
   async function loadSnapshotById(id) {
+    const seq = ++state.snapshotLoadSeq;
     try {
       const snap = await apiJson(`./api/snapshots/${encodeURIComponent(id)}`, { method: "GET" });
+      if (seq !== state.snapshotLoadSeq) return;
       renderSnapshot(snap);
     } catch (err) {
+      if (seq !== state.snapshotLoadSeq) return;
       showAlert("Snapshot load error", err.message);
     }
   }
 
   async function runLiveScan() {
+    if (state.scanInFlight) return;
+    state.scanInFlight = true;
     clearAlert();
     const btn = $("btn-scan");
+    const retryBtn = $("btn-retry-funding");
     const lbl = $("btn-scan-label");
     btn.disabled = true;
+    if (retryBtn) retryBtn.disabled = true;
     btn.classList.add("is-loading");
     lbl.textContent = "Scanning…";
     try {
-      const feeBps = Number($("fee-bps-input").value || 150);
+      const feeBps = readFeeBps("fee-bps-input", 150);
       const snap = await apiJson("./api/scan", {
         method: "POST",
         body: JSON.stringify({ fee_bps: feeBps }),
       });
+      state.scanError = false;
       await refreshSnapshotHistory();
       renderSnapshot(snap);
     } catch (err) {
+      state.scanError = true;
+      renderStatusInline();
       showAlert("Scan failed", err.message);
     } finally {
+      state.scanInFlight = false;
       btn.disabled = false;
+      if (retryBtn) retryBtn.disabled = false;
       btn.classList.remove("is-loading");
       lbl.textContent = "Refresh";
     }
   }
 
   async function runSearch(query) {
+    const cleaned = String(query || "").trim();
+    if (!cleaned) return;
+    if (state.searchAbort && state.searchInFlightQuery === cleaned) return;
+    if (state.searchAbort) {
+      state.searchAbort.abort();
+    }
+    const seq = ++state.searchSeq;
+    const controller = new AbortController();
+    state.searchAbort = controller;
+    state.searchInFlightQuery = cleaned;
     clearAlert();
+    setTopicChipsDisabled(true);
     const input = $("search-input");
     if (input) input.setAttribute("aria-busy", "true");
     try {
-      const feeBps = Number($("fee-bps-input").value || 150);
+      const feeBps = readFeeBps("fee-bps-input", 150);
       const res = await apiJson("./api/search", {
         method: "POST",
-        body: JSON.stringify({ query, fee_bps: feeBps }),
+        body: JSON.stringify({ query: cleaned, fee_bps: feeBps }),
+        signal: controller.signal,
       });
-      state.searchOverride = { ...res, query };
+      if (seq !== state.searchSeq) return;
+      state.searchOverride = { ...res, query: cleaned };
       $("btn-clear-search").hidden = false;
       if (state.tabsController) {
         state.tabsController.activateTab($("tab-spreads"), false);
       }
-      renderSpreadsView(res, { searchQuery: query });
+      renderSpreadsView(res, { searchQuery: cleaned });
     } catch (err) {
+      if (err?.name === "AbortError" || seq !== state.searchSeq) return;
       showAlert("Venue search failed", err.message);
     } finally {
-      if (input) input.removeAttribute("aria-busy");
+      if (seq === state.searchSeq) {
+        state.searchAbort = null;
+        state.searchInFlightQuery = null;
+        setTopicChipsDisabled(false);
+        if (input) input.removeAttribute("aria-busy");
+      }
     }
   }
 
@@ -1659,26 +1820,43 @@
   }
 
   async function loadBriefById(id) {
+    const seq = ++state.briefLoadSeq;
     closeActiveStream();
+    setBriefRunButtonBusy(false);
     try {
       const brief = await apiJson(`./api/briefs/${encodeURIComponent(id)}`, { method: "GET" });
+      if (seq !== state.briefLoadSeq) return;
       renderBriefDetail(brief);
+      if (brief.status === "running" || brief.status === "queued") {
+        setBriefRunButtonBusy(true);
+        $("brief-timeline").replaceChildren();
+        connectBriefStream(brief.id, { seq });
+      }
     } catch (err) {
+      if (seq !== state.briefLoadSeq) return;
       showAlert("Brief load failed", err.message);
     }
   }
 
   async function submitBrief(question) {
+    const seq = ++state.briefLoadSeq;
+    closeActiveStream();
     clearAlert();
     const includeSandbox = $("chk-sandbox").checked;
-    const feeBps = Number($("brief-fee-bps").value || 150);
+    const feeBps = readFeeBps("brief-fee-bps", 150);
     const kellyScale = Number($("brief-kelly-scale").value || 0.5);
 
-    $("btn-run-brief").disabled = true;
-    $("btn-run-brief").textContent = "Streaming…";
+    setBriefRunButtonBusy(true);
     setPillContent($("brief-status-pill"), { text: "Running", tone: "brand" });
+    $("brief-meta-tag").textContent = "";
     $("brief-timeline").replaceChildren();
     $("brief-chart-wrap").hidden = true;
+    $("brief-chart-slot").replaceChildren();
+    $("sandbox-stdout").textContent = "Awaiting Python verification…";
+    $("sandbox-code").textContent = "Generating verification script…";
+    $("sandbox-meta-label").textContent = includeSandbox ? "Running…" : "Skipped";
+    $("btn-export-brief-md").disabled = true;
+    $("btn-export-brief-json").disabled = true;
     renderSafeMarkdown($("brief-markdown"), "Fetching live feeds and preparing quantitative verification…");
 
     try {
@@ -1691,12 +1869,17 @@
           kelly_scale: kellyScale,
         }),
       });
+      if (seq !== state.briefLoadSeq) {
+        void refreshBriefList();
+        return;
+      }
       state.activeBrief = created.brief;
       await refreshBriefList();
-      connectBriefStream(created.id);
+      if (seq !== state.briefLoadSeq) return;
+      connectBriefStream(created.id, { seq });
     } catch (err) {
-      $("btn-run-brief").disabled = false;
-      $("btn-run-brief").textContent = "Run quant brief";
+      if (seq !== state.briefLoadSeq) return;
+      setBriefRunButtonBusy(false);
       setPillContent($("brief-status-pill"), { text: "Failed", tone: "error", icon: "alert" });
       showAlert("Quant brief error", err.message);
     }
@@ -1729,10 +1912,20 @@
     $("btn-routine").addEventListener("click", triggerRoutine);
     $("btn-alert-close").addEventListener("click", clearAlert);
 
-    $("btn-inspector").addEventListener("click", async () => {
-      await refreshSnapshotHistory();
+    $("btn-inspector").addEventListener("click", () => {
+      const dialog = $("inspector-dialog");
+      if (!dialog) return;
       renderInspectorDialog();
-      $("inspector-dialog").showModal();
+      if (!dialog.open) {
+        if (typeof dialog.showModal === "function") {
+          dialog.showModal();
+        } else {
+          dialog.setAttribute("open", "");
+        }
+      }
+      void refreshSnapshotHistory().then(() => {
+        if (dialog.open) renderInspectorDialog();
+      });
     });
 
     $("btn-export-snapshot").addEventListener("click", () => {
@@ -1751,6 +1944,7 @@
       e.preventDefault();
       const q = $("search-input").value.trim();
       if (!q) {
+        cancelInFlightSearch();
         state.searchOverride = null;
         state.filterText = "";
         $("btn-clear-search").hidden = true;
@@ -1762,20 +1956,23 @@
 
     $("search-input").addEventListener("input", (e) => {
       const val = e.target.value;
-      if (!val.trim() && state.searchOverride) {
+      if (!val.trim() && (state.searchOverride || state.searchAbort)) {
+        cancelInFlightSearch();
         state.searchOverride = null;
         $("btn-clear-search").hidden = true;
       }
       applyLiveFilter(val);
     });
 
-    $("fee-bps-input").addEventListener("change", () => {
-      if (state.searchOverride?.query) {
-        runSearch(state.searchOverride.query);
+    const handleFeeChange = () => {
+      if (state.searchOverride) {
+        renderSpreadsView(state.searchOverride, { searchQuery: state.searchOverride.query || "" });
       } else if (state.snapshot) {
         renderSpreadsView(state.snapshot, { filterText: state.filterText });
       }
-    });
+    };
+    $("fee-bps-input").addEventListener("input", handleFeeChange);
+    $("fee-bps-input").addEventListener("change", handleFeeChange);
 
     for (const chip of document.querySelectorAll(".topic-chip[data-topic]")) {
       chip.addEventListener("click", () => {
@@ -1788,6 +1985,7 @@
     }
 
     $("btn-clear-search").addEventListener("click", () => {
+      cancelInFlightSearch();
       $("search-input").value = "";
       state.filterText = "";
       state.searchOverride = null;
@@ -1817,17 +2015,26 @@
     }
 
     $("btn-new-brief").addEventListener("click", () => {
+      state.briefLoadSeq += 1;
       closeActiveStream();
+      setBriefRunButtonBusy(false);
       state.activeBrief = null;
+      state.streamBuffer = "";
       $("brief-question").value = "";
       $("brief-question").focus();
+      setPillContent($("brief-status-pill"), { text: "Idle", tone: "quiet" });
+      $("brief-meta-tag").textContent = "";
       $("brief-timeline").replaceChildren();
       const li = document.createElement("li");
       li.className = "timeline-empty";
       li.textContent = "Ready for a new quantitative brief.";
       $("brief-timeline").appendChild(li);
       $("brief-chart-wrap").hidden = true;
+      $("brief-chart-slot").replaceChildren();
       renderSafeMarkdown($("brief-markdown"), "");
+      $("sandbox-stdout").textContent = "No stdout captured yet.";
+      $("sandbox-code").textContent = "No script executed yet.";
+      $("sandbox-meta-label").textContent = "No run yet";
       $("btn-export-brief-md").disabled = true;
       $("btn-export-brief-json").disabled = true;
       renderBriefList();
@@ -1856,10 +2063,17 @@
       if (tag === "INPUT" || tag === "TEXTAREA" || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "r" || e.key === "R") {
         e.preventDefault();
-        runLiveScan();
+        if (!state.scanInFlight) {
+          runLiveScan();
+        }
       } else if (e.key === "t" || e.key === "T") {
         e.preventDefault();
-        $("btn-inspector").click();
+        const dialog = $("inspector-dialog");
+        if (dialog?.open) {
+          dialog.close();
+        } else {
+          $("btn-inspector").click();
+        }
       }
     });
 

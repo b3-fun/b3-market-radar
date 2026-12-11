@@ -72,7 +72,6 @@ services:
     memory_mib: 2048
     uses:
       - model/b3os/default
-      - vision
       - pack/io.b3os/polymarket
       - pack/io.b3os/kalshi
       - pack/io.b3os/hyperliquid

@@ -2,15 +2,24 @@
 
 **Keyless cross-market intelligence desk on B3IQ.** Scans Polymarket, Kalshi, Hyperliquid, Morpho vaults, DexScreener liquidity, and ECB FX via 6 built-in Action Packs, runs Python quant calculations inside an isolated warm `code-interpreter` microVM (`egress: deny`), and persists snapshots to SQLite.
 
-<a href="https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-market-radar">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/deploy-on-b3iq-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="./assets/deploy-on-b3iq-light.svg">
-    <img alt="Deploy on B3IQ" src="./assets/deploy-on-b3iq-dark.svg" height="38">
-  </picture>
-</a>
+<p>
+  <a href="https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-market-radar">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./assets/deploy-on-b3iq-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="./assets/deploy-on-b3iq-light.svg">
+      <img alt="Deploy on B3IQ" src="./assets/deploy-on-b3iq-dark.svg" height="38">
+    </picture>
+  </a>&nbsp;
+  <a href="https://market-radar.b3iq.app">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./assets/try-live-demo-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="./assets/try-live-demo-light.svg">
+      <img alt="Try Live Demo" src="./assets/try-live-demo-dark.svg" height="38">
+    </picture>
+  </a>
+</p>
 
-<br/>
+> **Try it live:** [market-radar.b3iq.app](https://market-radar.b3iq.app) · **Browse all templates:** [b3iq.org/platform/templates](https://b3iq.org/platform/templates)
 
 ![Prediction & DeFi Market Radar live on B3IQ](./assets/preview.png)
 

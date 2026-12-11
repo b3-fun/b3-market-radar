@@ -264,6 +264,15 @@ def safe_float(val: Any) -> float | None:
     return None
 
 
+def _first_float(item: dict[str, Any], *keys: str) -> float | None:
+    for key in keys:
+        if key in item and item[key] is not None:
+            val = safe_float(item[key])
+            if val is not None:
+                return val
+    return None
+
+
 def _expand_numeric_token(token: str) -> str:
     m = re.fullmatch(r"(\d+(?:\.\d+)?)([kmb])", token)
     if not m:
@@ -641,9 +650,9 @@ def is_kalshi_parlay_or_spam(
     event_ticker: str = "",
     title: str = "",
     yes_prob: float = 0.0,
-    volume: float = 0.0,
-    volume_24h: float = 0.0,
-    open_interest: float = 0.0,
+    volume: float | None = None,
+    volume_24h: float | None = None,
+    open_interest: float | None = None,
 ) -> bool:
     """Filter out Kalshi multi-leg sports parlays (KXMVE/KXMVECROSSCATEGORY) and zero-activity spam."""
     tick_up = ticker.upper()
@@ -654,7 +663,12 @@ def is_kalshi_parlay_or_spam(
         return True
     if title and MULTI_LEG_TITLE_RE.search(title):
         return True
-    if yes_prob <= 0.0005 and volume <= 0.0 and volume_24h <= 0.0 and open_interest <= 0.0:
+    if (
+        yes_prob <= 0.0005
+        and (volume or 0.0) <= 0.0
+        and (volume_24h or 0.0) <= 0.0
+        and (open_interest or 0.0) <= 0.0
+    ):
         return True
     return False
 
@@ -699,6 +713,8 @@ def normalize_kalshi_markets(payload: Any) -> list[dict[str, Any]]:
                 if not isinstance(series, dict):
                     continue
                 ev_title = str(series.get("event_title") or series.get("series_title") or "")
+                ev_ticker = str(series.get("event_ticker") or "").strip()
+                series_ticker = str(series.get("series_ticker") or "").strip()
                 category = series.get("category")
                 total_vol = safe_float(series.get("total_volume"))
                 for m in series.get("markets") or []:
@@ -707,10 +723,14 @@ def normalize_kalshi_markets(payload: Any) -> list[dict[str, Any]]:
                         if not merged.get("title") and ev_title:
                             merged["title"] = ev_title
                         merged.setdefault("event_title", ev_title)
+                        if ev_ticker and not merged.get("event_ticker"):
+                            merged["event_ticker"] = ev_ticker
+                        if series_ticker:
+                            merged.setdefault("series_ticker", series_ticker)
                         if category:
                             merged.setdefault("category", category)
-                        if total_vol is not None and not merged.get("volume_fp"):
-                            merged["volume_fp"] = str(total_vol)
+                        if total_vol is not None:
+                            merged.setdefault("series_volume", total_vol)
                         raw_markets.append(merged)
     elif isinstance(payload, list):
         raw_markets.extend(m for m in payload if isinstance(m, dict))
@@ -755,9 +775,10 @@ def normalize_kalshi_markets(payload: Any) -> list[dict[str, Any]]:
             yes_prob = yes_prob / 100.0
         yes_prob = max(0.0, min(1.0, yes_prob))
 
-        volume = safe_float(item.get("volume_fp") or item.get("volume")) or 0.0
-        volume_24h = safe_float(item.get("volume_24h_fp") or item.get("volume_24h")) or 0.0
-        open_interest = safe_float(item.get("open_interest_fp") or item.get("open_interest")) or 0.0
+        volume = _first_float(item, "volume_fp", "volume")
+        volume_24h = _first_float(item, "volume_24h_fp", "volume_24h")
+        open_interest = _first_float(item, "open_interest_fp", "open_interest")
+        series_volume = _first_float(item, "series_volume")
 
         if is_kalshi_parlay_or_spam(
             ticker=ticker,
@@ -779,15 +800,25 @@ def normalize_kalshi_markets(payload: Any) -> list[dict[str, Any]]:
                 "yes_prob": round(yes_prob, 4),
                 "yes_bid": round(bid, 4) if bid is not None else None,
                 "yes_ask": round(ask, 4) if ask is not None else None,
-                "volume": round(volume, 2),
-                "volume_24h": round(volume_24h, 2),
-                "open_interest": round(open_interest, 2),
+                "volume": round(volume, 2) if volume is not None else None,
+                "volume_24h": round(volume_24h, 2) if volume_24h is not None else None,
+                "open_interest": round(open_interest, 2) if open_interest is not None else None,
+                "series_volume": round(series_volume, 2) if series_volume is not None else None,
                 "close_time": item.get("close_time"),
                 "url": f"https://kalshi.com/markets/{ticker.lower()}" if ticker else None,
             }
         )
 
-    normalized.sort(key=lambda m: (m["volume_24h"], m["volume"], m["open_interest"], m["yes_prob"]), reverse=True)
+    normalized.sort(
+        key=lambda m: (
+            m["volume_24h"] if m["volume_24h"] is not None else -1.0,
+            m["volume"] if m["volume"] is not None else -1.0,
+            m["open_interest"] if m["open_interest"] is not None else -1.0,
+            m["series_volume"] if m["series_volume"] is not None else -1.0,
+            m["yes_prob"],
+        ),
+        reverse=True,
+    )
     # Deduplicate identical normalized Kalshi titles, retaining the highest volume/OI contract.
     deduped: list[dict[str, Any]] = []
     seen_titles: set[str] = set()
@@ -881,13 +912,14 @@ def match_cross_venue_markets(
                 "kalshi_title": kalshi_label,
                 "kalshi_url": km.get("url"),
                 "kalshi_prob": div["kalshi_prob"],
-                "kalshi_volume": km.get("volume", 0.0),
-                "kalshi_open_interest": km.get("open_interest", 0.0),
+                "kalshi_volume": km.get("volume"),
+                "kalshi_open_interest": km.get("open_interest"),
                 "polarity_inverted": inverted,
                 "spread_pp": div["spread_pp"],
                 "abs_spread_pp": div["abs_spread_pp"],
                 "abs_spread_bps": div["abs_spread_bps"],
                 "net_edge_pp": div["net_edge_pp"],
+                "liquidity_weight": div["liquidity_weight"],
                 "liquidity_weighted_edge_pp": div["liquidity_weighted_edge_pp"],
                 "signal": div["signal"],
             }
@@ -900,6 +932,43 @@ def match_cross_venue_markets(
         reverse=True,
     )
     return matches
+
+
+def _extract_cex_interval_hours(item: dict[str, Any], venue: str, default: float = 8.0) -> float:
+    """Resolve CEX funding interval hours (e.g. 4h vs 8h), never leaking Hyperliquid's 1h `intervalHours`."""
+    venue_keys = (
+        f"{venue}FundingIntervalHours",
+        f"{venue}_funding_interval_hours",
+        f"{venue}IntervalHours",
+        f"{venue}_interval_hours",
+    )
+    val = _first_float(item, *venue_keys)
+    if val is not None and val > 0:
+        return val
+    nested = item.get(venue)
+    if isinstance(nested, dict):
+        nested_val = _first_float(
+            nested,
+            "fundingIntervalHours",
+            "funding_interval_hours",
+            "intervalHours",
+            "interval_hours",
+        )
+        if nested_val is not None and nested_val > 0:
+            return nested_val
+    shared = _first_float(
+        item,
+        "cexFundingIntervalHours",
+        "cex_funding_interval_hours",
+        "cexIntervalHours",
+        "cex_interval_hours",
+        "fundingIntervalHours",
+        "funding_interval_hours",
+        "interval_hours",
+    )
+    if shared is not None and shared > 0:
+        return shared
+    return default
 
 
 def normalize_hyperliquid_funding(
@@ -941,10 +1010,27 @@ def normalize_hyperliquid_funding(
         )
         _, direction = annualized_funding_pct(rate, interval)
 
-        binance_rate = safe_float(item.get("binanceRate"))
-        bybit_rate = safe_float(item.get("bybitRate"))
-        binance_apr_pct = round(binance_rate * 1095.0 * 100.0, 2) if binance_rate is not None else None
-        bybit_apr_pct = round(bybit_rate * 1095.0 * 100.0, 2) if bybit_rate is not None else None
+        binance_nested = item.get("binance") if isinstance(item.get("binance"), dict) else {}
+        bybit_nested = item.get("bybit") if isinstance(item.get("bybit"), dict) else {}
+        binance_rate = _first_float(item, "binanceRate", "binance_rate")
+        if binance_rate is None and binance_nested:
+            binance_rate = _first_float(binance_nested, "fundingRate", "funding_rate", "rate")
+        bybit_rate = _first_float(item, "bybitRate", "bybit_rate")
+        if bybit_rate is None and bybit_nested:
+            bybit_rate = _first_float(bybit_nested, "fundingRate", "funding_rate", "rate")
+
+        binance_interval_h = _extract_cex_interval_hours(item, "binance", default=8.0)
+        bybit_interval_h = _extract_cex_interval_hours(item, "bybit", default=8.0)
+        binance_apr_pct = (
+            round(binance_rate * (24.0 / binance_interval_h) * 365.0 * 100.0, 2)
+            if binance_rate is not None
+            else None
+        )
+        bybit_apr_pct = (
+            round(bybit_rate * (24.0 / bybit_interval_h) * 365.0 * 100.0, 2)
+            if bybit_rate is not None
+            else None
+        )
 
         cex_aprs = [x for x in (binance_apr_pct, bybit_apr_pct) if x is not None]
         cex_avg_apr = round(sum(cex_aprs) / len(cex_aprs), 2) if cex_aprs else None
@@ -965,7 +1051,9 @@ def normalize_hyperliquid_funding(
                 "interval_hours": interval,
                 "annualized_apr_pct": hl_apr_pct,
                 "binance_apr_pct": binance_apr_pct,
+                "binance_interval_hours": binance_interval_h if binance_rate is not None else None,
                 "bybit_apr_pct": bybit_apr_pct,
+                "bybit_interval_hours": bybit_interval_h if bybit_rate is not None else None,
                 "hl_vs_cex_apr_pct": hl_vs_cex_apr,
                 "net_carry_vs_morpho_pct": carry_vs_morpho,
                 "direction": direction,

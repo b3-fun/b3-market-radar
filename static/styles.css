@@ -884,6 +884,8 @@ dialog.modal-dialog:modal {
 dialog.modal-dialog::backdrop {
   background: rgb(9 9 11 / 0.45);
   backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 .modal-shell {

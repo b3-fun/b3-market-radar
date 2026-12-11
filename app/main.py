@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import __version__
@@ -113,16 +113,22 @@ def create_app(
         return response
 
     @app.get("/healthz")
-    async def healthz() -> dict[str, Any]:
-        db_ok = store.health_check()
-        return {
-            "ok": db_ok,
-            "app": "b3-market-radar",
-            "version": __version__,
-            "db": "ok" if db_ok else "error",
-            "mode": "demo" if cfg.demo_mode else "live",
-            "model": cfg.b3iq_model,
-        }
+    async def healthz() -> JSONResponse:
+        try:
+            db_ok = bool(store.health_check())
+        except Exception:
+            db_ok = False
+        return JSONResponse(
+            status_code=200 if db_ok else 503,
+            content={
+                "ok": db_ok,
+                "app": "b3-market-radar",
+                "version": __version__,
+                "db": "ok" if db_ok else "error",
+                "mode": "demo" if cfg.demo_mode else "live",
+                "model": cfg.b3iq_model,
+            },
+        )
 
     @app.post("/api/scan")
     async def run_live_scan(body: ScanRequest | None = None) -> JSONResponse:
@@ -182,7 +188,10 @@ def create_app(
             async def _call_one(key: str, pack: str, action: str, inp: dict[str, Any]) -> None:
                 ref = f"{pack}/{action}"
                 try:
-                    res = await b3_client.call_action(ref, inp)
+                    if key == "hyperliquid_funding":
+                        res = await b3_client.fetch_hyperliquid_funding_rates()
+                    else:
+                        res = await b3_client.call_action(ref, inp)
                     raw[key] = res.output
                     pack_calls.append(
                         {
@@ -256,7 +265,13 @@ def create_app(
                         seen_k.add(m["ticker"])
                         kalshi_markets.append(m)
             kalshi_markets.sort(
-                key=lambda m: (m["volume_24h"], m["volume"], m["open_interest"], m["yes_prob"]),
+                key=lambda m: (
+                    m["volume_24h"] if m.get("volume_24h") is not None else -1.0,
+                    m["volume"] if m.get("volume") is not None else -1.0,
+                    m["open_interest"] if m.get("open_interest") is not None else -1.0,
+                    m["series_volume"] if m.get("series_volume") is not None else -1.0,
+                    m["yes_prob"],
+                ),
                 reverse=True,
             )
             deduped_k: list[dict[str, Any]] = []
@@ -482,6 +497,10 @@ def create_app(
         except (KeyError, TypeError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return JSONResponse(content=result)
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> Response:
+        return Response(status_code=204)
 
     @app.get("/")
     async def index() -> FileResponse:
