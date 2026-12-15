@@ -222,7 +222,7 @@ def create_app(
                     status_code=502,
                     content={
                         "error": "upstream_unavailable",
-                        "message": "Unable to reach B3IQ Action Packs. Verify B3IQ_API_URL (default http://127.0.0.1:7700 inside a B3IQ sandbox) or run with DEMO_MODE=1 for offline preview.",
+                        "message": "Unable to reach B3IQ Action Packs. On your own machine, set B3IQ_API_KEY, or run with DEMO_MODE=1 for offline preview.",
                         "pack_calls": pack_calls,
                     },
                 )

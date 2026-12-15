@@ -1,22 +1,18 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
-from typing import Any
-from urllib.parse import quote, urlencode
+from typing import Any, Awaitable, TypeVar
 
-import httpx
+import b3iq
+from b3iq import AsyncB3IQ
 
 from app.config import Settings
 
 DEFAULT_ACTION_MAJOR = "1"
-RETRYABLE_STATUS_CODES = {429, 503}
-MAX_RETRY_AFTER_S = 5.0
+DEFAULT_MAX_RETRIES = 3
 MAJOR_HYPERLIQUID_COINS: tuple[str, ...] = (
     "BTC",
     "ETH",
@@ -31,16 +27,12 @@ MAJOR_HYPERLIQUID_COINS: tuple[str, ...] = (
     "OP",
     "LTC",
 )
-NON_ROUTE_404_CODES = {
-    "action_not_found",
-    "pack_not_found",
-    "resource_not_found",
-    "not_found",
-}
+
+T = TypeVar("T")
 
 
 class B3IQError(Exception):
-    """Structured error raised when a B3IQ API call fails."""
+    """A failed B3IQ call, or a result the radar cannot use, in the shape the API and the UI report."""
 
     def __init__(
         self,
@@ -99,149 +91,35 @@ def normalize_action_ref(ref: str) -> str:
     return f"{cleaned}@{DEFAULT_ACTION_MAJOR}"
 
 
-def _extract_error(response: httpx.Response) -> tuple[str, str]:
-    try:
-        payload = response.json()
-    except ValueError:
-        text = response.text.strip()
-        return f"http_{response.status_code}", (text[:300] or response.reason_phrase)
-
-    if isinstance(payload, dict):
-        if isinstance(payload.get("error"), dict):
-            err = payload["error"]
-            code = str(err.get("code") or err.get("type") or f"http_{response.status_code}")
-            detail = str(err.get("message") or err.get("detail") or response.reason_phrase)
-            return code, detail
-        code = str(payload.get("code") or f"http_{response.status_code}")
-        detail = str(
-            payload.get("detail")
-            or payload.get("message")
-            or payload.get("error")
-            or response.reason_phrase
-        )
-        return code, detail
-    return f"http_{response.status_code}", str(payload)[:300]
+def _app_error(exc: b3iq.B3IQError, endpoint: str) -> B3IQError:
+    """The SDK's error as the app's own `B3IQError`. A call or a stream that got no answer in time, or lost its
+    connection, keeps the status and code the radar reports for it."""
+    if exc.code == "timeout":
+        return B3IQError(504, "upstream_timeout", exc.detail, endpoint)
+    if exc.code in ("connection_error", "stream_interrupted"):
+        return B3IQError(502, "upstream_unreachable", exc.detail, endpoint)
+    return B3IQError(exc.status or 502, exc.code, exc.detail, endpoint)
 
 
 class B3IQClient:
-    """Async HTTP client for the in-sandbox (http://127.0.0.1:7700) and remote B3IQ API."""
+    """What the radar needs from B3IQ, called through the `b3iq` SDK."""
 
-    def __init__(
-        self,
-        settings: Settings,
-        client: httpx.AsyncClient | None = None,
-        *,
-        max_retries: int | None = None,
-        retry_base_delay_s: float | None = None,
-        retry_max_delay_s: float | None = None,
-    ) -> None:
+    def __init__(self, settings: Settings, *, sdk: AsyncB3IQ | None = None) -> None:
         self.settings = settings
-        self.base_url = settings.b3iq_api_url.rstrip("/")
-        self.max_retries = max(0, settings.retry_max_attempts if max_retries is None else max_retries)
-        self.retry_base_delay_s = max(
-            0.0,
-            settings.retry_base_delay_s if retry_base_delay_s is None else retry_base_delay_s,
-        )
-        self.retry_max_delay_s = min(
-            MAX_RETRY_AFTER_S,
-            max(0.0, settings.retry_max_delay_s if retry_max_delay_s is None else retry_max_delay_s),
-        )
-        self._owns_client = client is None
-        self._client = client or httpx.AsyncClient(
-            base_url=self.base_url,
-            timeout=httpx.Timeout(settings.request_timeout_s, connect=10.0),
-            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
-        )
-
-    def _compute_retry_delay(self, attempt: int, retry_after_header: str | None) -> float:
-        cap = self.retry_max_delay_s
-        if retry_after_header:
-            raw = retry_after_header.strip()
-            try:
-                seconds = float(raw)
-                if seconds >= 0:
-                    return min(seconds, cap)
-            except ValueError:
-                try:
-                    dt = parsedate_to_datetime(raw)
-                    if dt.tzinfo is None:
-                        dt = dt.replace(tzinfo=timezone.utc)
-                    delta = (dt - datetime.now(timezone.utc)).total_seconds()
-                    return min(max(0.0, delta), cap)
-                except (TypeError, ValueError):
-                    pass
-        return min(self.retry_base_delay_s * (2**attempt), cap)
+        # With no options the SDK finds its own way: inside the deployed service it calls the API with no key
+        # (the service's `uses:` grant in b3iq.yaml decides what it may call), and on a developer's machine it
+        # uses B3IQ_API_KEY.
+        self._b3iq = sdk or AsyncB3IQ(timeout=settings.request_timeout_s, max_retries=DEFAULT_MAX_RETRIES)
 
     async def close(self) -> None:
-        if self._owns_client:
-            await self._client.aclose()
+        await self._b3iq.aclose()
 
-    def _headers(
-        self,
-        *,
-        content_type: str | None = "application/json",
-        require_bearer_placeholder: bool = False,
-        extra: dict[str, str] | None = None,
-    ) -> dict[str, str]:
-        headers: dict[str, str] = {"Accept": "application/json"}
-        if content_type:
-            headers["Content-Type"] = content_type
-        if self.settings.has_explicit_api_key:
-            headers["Authorization"] = f"Bearer {self.settings.b3iq_api_key.strip()}"
-        elif require_bearer_placeholder:
-            headers["Authorization"] = "Bearer in-sandbox"
-        if extra:
-            headers.update(extra)
-        return headers
-
-    async def _request_json(
-        self,
-        method: str,
-        path: str,
-        *,
-        json_body: Any = None,
-        raw_body: bytes | None = None,
-        content_type: str | None = "application/json",
-        timeout_s: float | None = None,
-        require_bearer_placeholder: bool = False,
-    ) -> Any:
-        headers = self._headers(
-            content_type=content_type,
-            require_bearer_placeholder=require_bearer_placeholder,
-        )
-        attempt = 0
-        while True:
-            try:
-                response = await self._client.request(
-                    method,
-                    path,
-                    json=json_body if raw_body is None else None,
-                    content=raw_body,
-                    headers=headers,
-                    timeout=timeout_s or self.settings.request_timeout_s,
-                )
-            except httpx.TimeoutException as exc:
-                raise B3IQError(504, "upstream_timeout", f"B3IQ request timed out: {exc}", path) from exc
-            except httpx.HTTPError as exc:
-                raise B3IQError(502, "upstream_unreachable", f"Failed to reach B3IQ API at {self.base_url}: {exc}", path) from exc
-
-            if response.status_code in RETRYABLE_STATUS_CODES and attempt < self.max_retries:
-                delay = self._compute_retry_delay(attempt, response.headers.get("Retry-After"))
-                attempt += 1
-                if delay > 0:
-                    await asyncio.sleep(delay)
-                continue
-
-            if response.status_code >= 400:
-                code, detail = _extract_error(response)
-                raise B3IQError(response.status_code, code, detail, path)
-
-            if not response.content:
-                return {}
-            try:
-                return response.json()
-            except ValueError:
-                return {"raw": response.text}
+    async def _call(self, endpoint: str, request: Awaitable[T]) -> T:
+        """Await one SDK call, reporting a failure as the app's own `B3IQError`."""
+        try:
+            return await request
+        except b3iq.B3IQError as exc:
+            raise _app_error(exc, endpoint) from exc
 
     async def call_action(
         self,
@@ -250,47 +128,20 @@ class B3IQClient:
         *,
         timeout_s: float = 35.0,
     ) -> ActionCallResult:
-        """Invoke a B3IQ Action Pack via POST /v1/actions/call (falling back to /v1/actions/invoke on route-404)."""
+        """Call an action of a B3IQ pack, such as `io.b3os/polymarket/list-markets`."""
         started = time.perf_counter()
         versioned_ref = normalize_action_ref(ref)
-        payload = {"ref": versioned_ref, "input": input_payload or {}}
-        endpoint = "/v1/actions/call"
-        try:
-            data = await self._request_json(
-                "POST",
-                endpoint,
-                json_body=payload,
-                timeout_s=timeout_s,
-            )
-        except B3IQError as exc:
-            if exc.status == 404 and exc.code not in NON_ROUTE_404_CODES:
-                endpoint = "/v1/actions/invoke"
-                data = await self._request_json(
-                    "POST",
-                    endpoint,
-                    json_body={"ref": ref, "input": input_payload or {}},
-                    timeout_s=timeout_s,
-                )
-            else:
-                raise
-
-        duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
-        if isinstance(data, dict) and "output" in data:
-            output = data["output"]
-            resolved_ref = str(data.get("ref") or versioned_ref)
-            upstream_status = data.get("upstream_status")
-        else:
-            output = data
-            resolved_ref = versioned_ref
-            upstream_status = None
-
+        data = await self._call(
+            "/v1/actions/call",
+            self._b3iq.actions.call({"ref": versioned_ref, "input": input_payload or {}}, timeout=timeout_s),
+        )
+        upstream_status = data.get("upstream_status")
         return ActionCallResult(
             ref=ref,
-            resolved_ref=resolved_ref,
-            output=output,
-            duration_ms=duration_ms,
+            resolved_ref=str(data.get("ref") or versioned_ref),
+            output=data.get("output"),
+            duration_ms=round((time.perf_counter() - started) * 1000.0, 2),
             upstream_status=upstream_status if isinstance(upstream_status, int) else None,
-            endpoint=endpoint,
         )
 
     async def fetch_hyperliquid_funding_rates(
@@ -327,12 +178,10 @@ class B3IQClient:
             merged_rates: list[dict[str, Any]] = []
             seen_coins: set[str] = set()
             resolved_ref = normalize_action_ref(ref)
-            endpoint = "/v1/actions/call"
             for res in per_coin_results:
                 if res is None:
                     continue
                 resolved_ref = res.resolved_ref or resolved_ref
-                endpoint = res.endpoint or endpoint
                 out = res.output
                 rows = (
                     out.get("fundingRates")
@@ -359,7 +208,6 @@ class B3IQClient:
                 output={"fundingRates": merged_rates},
                 duration_ms=round((time.perf_counter() - started) * 1000.0, 2),
                 upstream_status=200,
-                endpoint=endpoint,
             )
 
     async def chat_completion(
@@ -373,36 +221,25 @@ class B3IQClient:
     ) -> ChatResult:
         started = time.perf_counter()
         chosen_model = model or self.settings.b3iq_model
-        data = await self._request_json(
-            "POST",
+        data = await self._call(
             "/v1/infer/chat/completions",
-            json_body={
-                "model": chosen_model,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-                "stream": False,
-            },
-            timeout_s=timeout_s,
-            require_bearer_placeholder=True,
+            self._b3iq.infer.create_chat_completion(
+                {
+                    "model": chosen_model,
+                    "messages": messages,
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                },
+                timeout=timeout_s,
+            ),
         )
-        duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
-        content = ""
-        if isinstance(data, dict):
-            choices = data.get("choices") or []
-            if choices and isinstance(choices[0], dict):
-                msg = choices[0].get("message") or {}
-                content = str(msg.get("content") or choices[0].get("text") or "")
-            usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-            returned_model = str(data.get("model") or chosen_model)
-        else:
-            usage = {}
-            returned_model = chosen_model
+        choices = data.get("choices") or []
+        content = (choices[0].get("message") or {}).get("content") if choices else ""
         return ChatResult(
-            content=content.strip(),
-            model=returned_model,
-            duration_ms=duration_ms,
-            usage=usage,
+            content=str(content or "").strip(),
+            model=str(data.get("model") or chosen_model),
+            duration_ms=round((time.perf_counter() - started) * 1000.0, 2),
+            usage=dict(data.get("usage") or {}),
         )
 
     async def chat_completion_stream(
@@ -414,96 +251,35 @@ class B3IQClient:
         max_tokens: int = 1600,
         timeout_s: float = 90.0,
     ) -> AsyncIterator[str]:
-        """Stream OpenAI-compatible delta chunks from /v1/infer/chat/completions, handling non-SSE JSON too."""
-        chosen_model = model or self.settings.b3iq_model
-        path = "/v1/infer/chat/completions"
-        headers = self._headers(
-            content_type="application/json",
-            require_bearer_placeholder=True,
-            extra={"Accept": "text/event-stream, application/json"},
-        )
-        body = {
-            "model": chosen_model,
-            "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-            "stream": True,
-        }
-        attempt = 0
-        while True:
-            retry_delay: float | None = None
-            try:
-                async with self._client.stream(
-                    "POST",
-                    path,
-                    json=body,
-                    headers=headers,
-                    timeout=timeout_s,
-                ) as response:
-                    if response.status_code in RETRYABLE_STATUS_CODES and attempt < self.max_retries:
-                        await response.aread()
-                        retry_delay = self._compute_retry_delay(attempt, response.headers.get("Retry-After"))
-                    elif response.status_code >= 400:
-                        await response.aread()
-                        code, detail = _extract_error(response)
-                        raise B3IQError(response.status_code, code, detail, path)
-                    else:
-                        content_type = response.headers.get("content-type", "").lower()
-                        if "text/event-stream" not in content_type:
-                            raw = await response.aread()
-                            try:
-                                data = json.loads(raw.decode("utf-8", errors="replace"))
-                            except ValueError:
-                                text = raw.decode("utf-8", errors="replace").strip()
-                                if text:
-                                    yield text
-                                return
-                            choices = data.get("choices") or [] if isinstance(data, dict) else []
-                            if choices and isinstance(choices[0], dict):
-                                msg = choices[0].get("message") or {}
-                                full = str(msg.get("content") or choices[0].get("text") or "")
-                                if full:
-                                    yield full
-                            return
-
-                        async for line in response.aiter_lines():
-                            if not line or not line.startswith("data:"):
-                                continue
-                            data_str = line[5:].strip()
-                            if data_str == "[DONE]":
-                                break
-                            try:
-                                chunk = json.loads(data_str)
-                            except ValueError:
-                                continue
-                            choices = chunk.get("choices") or [] if isinstance(chunk, dict) else []
-                            if not choices or not isinstance(choices[0], dict):
-                                continue
-                            delta = choices[0].get("delta") or {}
-                            piece = delta.get("content")
-                            if isinstance(piece, str) and piece:
-                                yield piece
-                        return
-            except B3IQError:
-                raise
-            except httpx.TimeoutException as exc:
-                raise B3IQError(504, "upstream_timeout", f"Inference stream timed out: {exc}", path) from exc
-            except httpx.HTTPError as exc:
-                raise B3IQError(502, "upstream_unreachable", f"Failed to reach B3IQ infer endpoint: {exc}", path) from exc
-
-            if retry_delay is not None:
-                attempt += 1
-                if retry_delay > 0:
-                    await asyncio.sleep(retry_delay)
-                continue
-            return
+        """Yield the answer's text piece by piece, as the model writes it."""
+        try:
+            stream = await self._b3iq.infer.create_chat_completion(
+                {
+                    "model": model or self.settings.b3iq_model,
+                    "messages": messages,
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                },
+                stream=True,
+                timeout=timeout_s,
+            )
+            async with stream:
+                async for chunk in stream:
+                    choices = (chunk.get("choices") or []) if isinstance(chunk, dict) else []
+                    if not choices or not isinstance(choices[0], dict):
+                        continue
+                    piece = (choices[0].get("delta") or {}).get("content")
+                    if isinstance(piece, str) and piece:
+                        yield piece
+        except b3iq.B3IQError as exc:
+            raise _app_error(exc, "/v1/infer/chat/completions") from exc
 
     async def get_sandbox(self, sandbox_id: str) -> dict[str, Any]:
-        return await self._request_json(
-            "GET",
-            f"/v1/sandboxes/{quote(sandbox_id, safe='')}",
-            timeout_s=10.0,
+        sandbox = await self._call(
+            f"/v1/sandboxes/{sandbox_id}",
+            self._b3iq.sandboxes.get_sandbox(sandbox_id, timeout=10.0),
         )
+        return dict(sandbox)
 
     async def hands_tags(self) -> dict[str, str]:
         tags: dict[str, str] = {"b3os.item": "sandbox/quant", "b3os.app": "market-radar"}
@@ -524,26 +300,27 @@ class B3IQClient:
         tags = await self.hands_tags()
         if metadata:
             tags.update(metadata)
-        body = {
-            "template": "code-interpreter",
-            "vcpu": 1,
-            "memory_mib": 1024,
-            "timeout_s": self.settings.sandbox_timeout_s,
-            "on_idle": "stop",
-            "egress": {"mode": "deny"},
-            "metadata": tags,
-        }
-        return await self._request_json("POST", "/v1/sandboxes", json_body=body, timeout_s=60.0)
+        sandbox = await self._call(
+            "/v1/sandboxes",
+            self._b3iq.sandboxes.create_sandbox(
+                {
+                    "template": "code-interpreter",
+                    "vcpu": 1,
+                    "memory_mib": 1024,
+                    "timeout_s": self.settings.sandbox_timeout_s,
+                    "on_idle": "stop",
+                    "egress": {"mode": "deny"},
+                    "metadata": tags,
+                },
+                timeout=60.0,
+            ),
+        )
+        return dict(sandbox)
 
     async def write_sandbox_file(self, sandbox_id: str, path: str, content: str | bytes) -> None:
-        query = urlencode({"path": path, "mkdir": "1"})
-        raw = content.encode("utf-8") if isinstance(content, str) else content
-        await self._request_json(
-            "PUT",
-            f"/v1/sandboxes/{quote(sandbox_id, safe='')}/files?{query}",
-            raw_body=raw,
-            content_type="application/octet-stream",
-            timeout_s=30.0,
+        await self._call(
+            f"/v1/sandboxes/{sandbox_id}/files",
+            self._b3iq.sandboxes.write_file(sandbox_id, content, path=path, mkdir=True, timeout=30.0),
         )
 
     async def run_code(
@@ -555,32 +332,27 @@ class B3IQClient:
         timeout_ms: int = 30_000,
     ) -> CodeRunResult:
         started = time.perf_counter()
-        data = await self._request_json(
-            "POST",
-            f"/v1/sandboxes/{quote(sandbox_id, safe='')}/run_code",
-            json_body={
-                "code": code,
-                "language": language,
-                "timeout_ms": timeout_ms,
-            },
-            timeout_s=(timeout_ms / 1000.0) + 15.0,
+        data = await self._call(
+            f"/v1/sandboxes/{sandbox_id}/run_code",
+            self._b3iq.sandboxes.run_code(
+                sandbox_id,
+                {"code": code, "language": language, "timeout_ms": timeout_ms},
+                timeout=(timeout_ms / 1000.0) + 15.0,
+            ),
         )
-        duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
-        if not isinstance(data, dict):
-            data = {}
+        error = data.get("error")
         return CodeRunResult(
             stdout=str(data.get("stdout") or ""),
             stderr=str(data.get("stderr") or ""),
-            results=data.get("results") if isinstance(data.get("results"), list) else [],
-            error=data.get("error") if isinstance(data.get("error"), dict) else None,
-            duration_ms=duration_ms,
+            results=list(data.get("results") or []),
+            error=dict(error) if isinstance(error, dict) else None,
+            duration_ms=round((time.perf_counter() - started) * 1000.0, 2),
         )
 
     async def delete_sandbox(self, sandbox_id: str) -> None:
-        await self._request_json(
-            "DELETE",
-            f"/v1/sandboxes/{quote(sandbox_id, safe='')}",
-            timeout_s=15.0,
+        await self._call(
+            f"/v1/sandboxes/{sandbox_id}",
+            self._b3iq.sandboxes.delete_sandbox(sandbox_id, timeout=15.0),
         )
 
     async def run_routine(
@@ -590,9 +362,15 @@ class B3IQClient:
         *,
         wait_s: int = 30,
     ) -> dict[str, Any]:
-        return await self._request_json(
-            "POST",
-            f"/v1/routines/{quote(name, safe='')}/runs?wait={wait_s}",
-            json_body={"input": input_payload or {}},
-            timeout_s=float(wait_s + 15),
+        """Start a run of a routine and wait up to `wait_s` seconds for it to end, whether it succeeds or fails."""
+        run = await self._call(
+            f"/v1/routines/{name}/runs",
+            self._b3iq.routines.create_run(
+                name,
+                {"input": input_payload or {}},
+                wait=wait_s,
+                raise_on_failure=False,
+                timeout=float(wait_s + 15),
+            ),
         )
+        return dict(run)
