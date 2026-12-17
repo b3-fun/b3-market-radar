@@ -40,13 +40,48 @@ jobs:
         env:
           REF: ${{ inputs.ref }}
 
+      - id: head
+        if: github.event_name == 'push'
+        run: |
+          git fetch --quiet origin "$GITHUB_REF"
+          if [ "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$GITHUB_SHA is no longer the head of $GITHUB_REF; skipping in favor of newer run"
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run tests
+        run: |
+          python -m pip install -r requirements.txt pytest pytest-asyncio
+          python -m pytest -q
+
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
-      - run: npm install --global b3iq
+      - name: Check deployment configuration
+        id: deployment
+        if: github.event_name != 'push' || steps.head.outputs.current == 'true'
+        env:
+          HAS_DEPLOY_KEY: ${{ secrets.B3IQ_API_KEY != '' }}
+        run: |
+          if [ "$HAS_DEPLOY_KEY" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Deployment skipped. Configure the B3IQ_API_KEY secret to enable B3IQ deployments."
+          fi
 
-      - run: exec b3iq apply --yes ${REPLACE:+--replace "$REPLACE"}
+      - name: Install B3IQ CLI
+        if: steps.deployment.outputs.enabled == 'true'
+        working-directory: ${{ runner.temp }}
+        run: npm install --global --prefix "$RUNNER_TEMP/b3iq-cli" --ignore-scripts --no-audit --no-fund b3iq@0.3.5
+
+      - name: Deploy to B3IQ
+        if: steps.deployment.outputs.enabled == 'true'
         env:
           B3IQ_API_KEY: ${{ secrets.B3IQ_API_KEY }}
           REPLACE: ${{ inputs.replace }}
+        run: exec "$RUNNER_TEMP/b3iq-cli/bin/b3iq" apply --yes ${REPLACE:+--replace "$REPLACE"}
